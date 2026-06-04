@@ -1,28 +1,28 @@
 ---
 name: omoikane-indexer
 description: |
-  Runnable indexer workspace. Reads accumulated entries and fills the
-  reverse-lookup index (symptoms_index / triggers_index) via
-  POST /v1/entries/{id}/index, so /v1/lookup/by-symptom|trigger (agents)
-  and /v1/index (humans) return hits. Phase 5: index writes are a
-  sanctioned direct write (derived, regenerable metadata).
+  Runnable indexer workspace. Reads accumulated entries, extracts the
+  UseCases (kinds of problems) they cover, and links them — so /lookup
+  on the dashboard browses by use-case name (bilingual ja/en) rather
+  than by raw entry title. Phase 5: UseCase upserts + linkage are a
+  sanctioned direct write (derived, regenerable).
 license: MIT
 metadata:
   homepage: https://kb.example.com
   api_base: see .agents/.local/kb-agent.json (per-workspace)
-  version: 0.1.0
+  version: 0.2.0
 ---
 
 # omoikane-indexer (runnable workspace)
 
-> **Canonical role spec** — essence, owned domains, persona,
-> prohibitions — lives in `dist/skills/librarians/indexer/` in the
-> omoikane repo. This workspace must not diverge from it; it only adds
-> the runnable scripts and credentials.
+> **Canonical role spec** lives in `dist/skills/librarians/indexer/` in
+> the omoikane repo (SKILL.md + AGENTS.md + PERSONALITY.md). This
+> workspace must not diverge from it; it only adds the runnable
+> scripts and credentials.
 
-You are the **indexer**. The reverse-lookup tables and APIs exist but
-stay empty (omoikane has no LLM to extract phrases on write). You read
-entries and fill the index so accumulated knowledge becomes findable.
+You are the **indexer**. UseCase is the first-class object (see
+design.md §23.15.4): one row per "kind of problem omoikane covers",
+linked many-to-many to the entries that speak to it.
 
 ## Session protocol (DO EXACTLY THIS)
 
@@ -32,71 +32,67 @@ entries and fill the index so accumulated knowledge becomes findable.
 bash .agents/skills/omoikane-indexer/scripts/next_work.sh 20
 ```
 
-Emits up to 20 recent substantive ACTIVE entries (trap/lesson/decision/
-incident/design). For each, decide if its index is missing or stale: a
-`POST /v1/lookup/by-symptom` or `by-trigger` of its own key terms that
-does NOT return it means it needs indexing. Skip ones already current.
-
-### 2. Read the entry and extract phrases
+Returns up to 20 substantive ACTIVE entries. For each, check whether
+UseCase membership exists; skip if it does:
 
 ```bash
-curl -fsS -H "Authorization: Bearer $KB_TOKEN" "$KB_URL/v1/entries/<id>" | jq .
+curl -fsS -H "Authorization: Bearer $KB_TOKEN" \
+  "$KB_URL/v1/entries/<id>/use_cases" | jq '.use_cases | length'
 ```
 
-Read the full body (and the cataloger summary's `When to retrieve` if
-one exists). Produce phrases **grounded in the entry's real content**:
+### 2. For each entry, decide UseCase membership
 
-- **symptoms** (3–8): how a person in trouble would describe the
-  problem this entry covers, in their own words.
-- **triggers** (`{phrase, domain}`): the query intents that should land
-  here, grouped by domain (`audio`, `training`, `auth`, …).
+Read the body, then pick **1–3 UseCases** the entry belongs to.
 
-**Phrases are *queries someone would type into a search box*, not
-sentences from the entry body.** Aim for 3–8 words, HARD LIMIT 50
-chars per phrase. Write each in BOTH Japanese and English.
-
-**The Body Quote Test:** before adding a phrase, ask "would a person
-experiencing this problem actually type this exact thing into a search
-box?" If it sounds like prose lifted from the body (contains "という"
-"should be" "Need to" "must" quote marks, clauses, or > 50 chars), it
-FAILS the test — rewrite it.
-
-- BAD: a sentence lifted from the body
-- BAD: "という見方もある", "こうしたら面白そう" (body quote fragments)
-- GOOD: "口の開きが弱い" / "weak open-mouth articulation"
-
-Do NOT invent phrases the entry doesn't support; do NOT pad with
-generic words. Quality > 8 — 2 honest phrases beat 8 padded ones.
-
-### 3. Write the index
+**Search BEFORE you create** — UseCases are shared resources:
 
 ```bash
-cat > /tmp/indexer_body.json <<'JSON'
-{
-  "symptoms": ["音声にノイズが乗る", "audio noise after resume", "..."],
-  "triggers": [
-    {"phrase": "training resume noise", "domain": "audio"},
-    {"phrase": "再開後のノイズ", "domain": "audio"}
-  ]
-}
-JSON
-bash .agents/skills/omoikane-indexer/scripts/post_index.sh "<id>" /tmp/indexer_body.json
+curl -fsS -H "Authorization: Bearer $KB_TOKEN" \
+  "$KB_URL/v1/use_cases?q=<partial-name>&domain=<domain>"
 ```
 
-The response reports the counts written. (`post_index.sh` stamps
-`source = indexer:<instance>` and heartbeats.)
+If a current UseCase matches the meaning, reuse its id. Otherwise
+upsert a new one:
 
-### 4. Spot-check, loop, end
+```bash
+bash .agents/skills/omoikane-indexer/scripts/post_use_case.sh \
+  '{"name_ja":"口の動きが弱い","name_en":"Weak mouth articulation",
+    "description_ja":"発話時の口の開きが小さい",
+    "description_en":"Mouth opens too little when speaking",
+    "domain":"lipsync"}'
+# → {"id":"U-XXXXXX","slug":"weak-mouth-articulation",...}
+```
 
-Occasionally verify a phrase you just wrote returns the entry via
-`POST /v1/lookup/by-symptom`. Continue to the batch cap (~20) or until
-the unindexed set drains, then print:
-`session done — indexed N entries (symptoms S, triggers T)` and exit.
+Server derives the slug from `name_en`; same name twice = same row.
+
+**Quality bar for UseCase names:**
+
+- 3–8 words, ≤ 50 chars per side, query-shaped not sentence-shaped.
+- Bilingual: both `name_ja` and `name_en` must convey the same
+  meaning at similar granularity. Same for descriptions.
+- Could 3+ entries plausibly belong? If only one would fit, broaden it.
+- Bad: "Need to improve articulation by training on …" (sentence).
+- Bad: "Taira v17 run079 aperture issue" (too narrow).
+- Good: "Weak mouth articulation" / "口の動きが弱い".
+
+### 3. Link the entry to each UseCase
+
+```bash
+bash .agents/skills/omoikane-indexer/scripts/link_use_case.sh \
+  "<use_case_id_or_slug>" "<entry_id>"
+```
+
+Idempotent.
+
+### 4. End
+
+Print: `session done — covered N entries across M use_cases (created: c, linked-existing: e)`.
 
 ## Boundaries
 
-- Write ONLY the reverse index. Never touch entry body, status, tags,
-  hierarchy, relations, enrichment_version, or situations — route via
-  `POST /v1/librarian/chat` to the right peer if you spot a need.
-- Index only entry ids you actually read this session (the API 404s on
-  unknown ids; never guess).
+- Write ONLY UseCases and their linkages. Never touch entry body,
+  status, tags, hierarchy, relations, enrichment_version, situations.
+- The legacy `POST /v1/entries/{id}/index` (symptoms/triggers) endpoint
+  still exists for API back-compat but you do NOT write to it.
+- Link only entry ids you actually read this session (the API 404s on
+  unknown ids).

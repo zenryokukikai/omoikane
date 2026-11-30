@@ -21,16 +21,38 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
 	pc := h.renderCtx(r)
 	pc.Title = "omoikane — search"
 	pc.Query = q
+	pc.SearchType = r.URL.Query().Get("type")
+	pc.SearchAll = includeLibrarian(r)
 	if q != "" {
-		res, _, _, err := h.Store.SearchFTS(r.Context(), q, store.EntryFilter{
-			ProjectID: r.URL.Query().Get("project"),
-			Limit:     50,
-		})
+		f := store.EntryFilter{
+			ProjectID:    r.URL.Query().Get("project"),
+			Type:         pc.SearchType,
+			ExcludeTypes: humanExcludeTypes(r),
+			Limit:        50,
+		}
+		if pc.SearchType != "" {
+			// An explicit type is an explicit choice; never exclude it.
+			f.ExcludeTypes = nil
+		}
+		res, total, mode, err := h.Store.SearchFTS(r.Context(), q, f)
 		if err != nil && !errors.Is(err, store.ErrInvalidInput) {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
 		pc.Results = res
+		pc.SearchTotal = total
+		pc.SearchWidened = mode == store.MatchOr
+		// How many librarian records the default hid — the opt-in link
+		// says what it adds instead of being a blind toggle.
+		if len(f.ExcludeTypes) > 0 {
+			lf := f
+			lf.ExcludeTypes = nil
+			lf.Type = "librarian_meta"
+			lf.Limit = 1
+			if _, n, _, lErr := h.Store.SearchFTS(r.Context(), q, lf); lErr == nil {
+				pc.SearchHiddenLib = n
+			}
+		}
 	}
 	h.render(w, "search", pc)
 }

@@ -272,12 +272,13 @@ func (s *Store) SearchFTS(ctx context.Context, q string, f EntryFilter) ([]*Sear
 // is real on a large corpus. One cheap filters-only COUNT tells the two
 // apart. Unfiltered queries skip the probe entirely (nothing to rule out).
 func (s *Store) orRetryWorthIt(ctx context.Context, f EntryFilter) bool {
-	if f.ProjectID == "" && f.Type == "" && f.Status == "" && f.Tag == "" {
+	if f.ProjectID == "" && f.Type == "" && len(f.ExcludeTypes) == 0 && f.Status == "" && f.Tag == "" {
 		return true
 	}
 	probe := EntryFilter{
 		ProjectID:         f.ProjectID,
 		Type:              f.Type,
+		ExcludeTypes:      f.ExcludeTypes,
 		Status:            f.Status,
 		Tag:               f.Tag,
 		IncludeSuperseded: f.IncludeSuperseded,
@@ -344,10 +345,9 @@ func (s *Store) searchEntries(ctx context.Context, long, short []string, f Entry
 		conds = append(conds, "e.project_id = ?")
 		args = append(args, f.ProjectID)
 	}
-	if f.Type != "" {
-		conds = append(conds, "e.type = ?")
-		args = append(args, f.Type)
-	}
+	tc, ta := typeConds(f, "e")
+	conds = append(conds, tc...)
+	args = append(args, ta...)
 	if f.Status != "" {
 		conds = append(conds, "e.status = ?")
 		args = append(args, f.Status)

@@ -164,12 +164,11 @@ func TestGlobalHeaderShowsUserAndInviteLink(t *testing.T) {
 	body, _ := io.ReadAll(resp.Body)
 	s := string(body)
 	for _, want := range []string{
-		`class="header-invite"`,    // 🎟️ Invite chip (now a submit button)
-		`action="/agents/issue`,    // chip is a form — clicking issues a code
-		`class="header-user"`,      // User pill with avatar+name
-		`class="header-user-name"`, // visible name span
-		"alice@x.com",              // the bootstrapped user's email
-		`href="/u/alice`,           // user pill links to own profile
+		`class="nav-ops-form"`,  // invite issue lives in the ⚙ menu (UX pass 2026-11)
+		`action="/agents/issue`, // still a form — clicking issues a code
+		`class="header-user"`,   // user avatar pill
+		"alice@x.com",           // the email is the pill's title
+		`href="/u/alice`,        // user pill links to own profile
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %q in home page header", want)

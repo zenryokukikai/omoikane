@@ -40,13 +40,11 @@ header {
 }
 header a { text-decoration: none; color: var(--fg); font-weight: 600; }
 header a:hover { color: var(--accent); }
-header a.nav-journal { color: var(--accent); font-weight: 600; }
-header a.nav-journal:hover { color: var(--accent-strong); text-decoration: underline; }
 header .spacer { flex: 1; }
 header form { display: inline-flex; gap: 0.25rem; }
 header input[type=search] {
   border: 1px solid var(--border); padding: 0.4rem 0.6rem;
-  border-radius: 4px; min-width: 280px; font: inherit;
+  border-radius: 4px; min-width: 220px; font: inherit;
 }
 header .header-search { display: inline-flex; gap: 0.25rem; }
 header .header-search button {
@@ -54,27 +52,12 @@ header .header-search button {
   background: var(--accent); color: #fff; border: none; border-radius: 4px;
 }
 header .header-search button:hover { background: var(--accent-strong); }
-header .header-invite-form { display: inline-flex; margin: 0; }
-header button.header-invite,
-header .header-invite {
-  display: inline-flex; align-items: center; gap: 0.3rem;
-  padding: 0.3rem 0.7rem; background: var(--hover); border: 1px solid var(--border);
-  border-radius: 14px; font: inherit; font-size: 0.85rem; font-weight: 600;
-  color: var(--accent); text-decoration: none; cursor: pointer;
-  transition: background 0.15s;
-}
-header button.header-invite:hover,
-header .header-invite:hover { background: var(--badge-bg); color: var(--accent-strong); }
 header .header-user {
   display: inline-flex; align-items: center; gap: 0.4rem;
   padding: 0.2rem 0.5rem; border-radius: 18px;
   text-decoration: none; transition: background 0.15s;
 }
 header .header-user:hover { background: var(--hover); }
-header .header-user-name {
-  font-size: 0.85rem; font-weight: 500; color: var(--fg);
-  max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
 header .avatar {
   width: 28px; height: 28px; border-radius: 50%; object-fit: cover;
   border: 1px solid var(--border); background: var(--badge-bg);

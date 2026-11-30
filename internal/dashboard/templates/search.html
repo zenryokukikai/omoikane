@@ -1,29 +1,59 @@
 {{define "content"}}
-<h1>Search</h1>
+{{/* Search (human view, UX pass 2026-11). Librarian work records
+     (librarian_meta) are hidden by default — they are ~85% of the corpus
+     and bury the traps/lessons people come for; ?all=1 brings them back.
+     Each row shows what a person reads: kind, title, excerpt, project,
+     date. IDs, scores and status badges are agent concerns. */}}
+<form method="get" action="/search" class="search-hero">
+  <input type="search" name="q" value="{{.Query}}" placeholder="キーワードで探す(例: docker GPU、マスク 生成)" autofocus aria-label="検索">
+  {{if .SearchType}}<input type="hidden" name="type" value="{{.SearchType}}">{{end}}
+  {{if .SearchAll}}<input type="hidden" name="all" value="1">{{end}}
+  {{if .Token}}<input type="hidden" name="token" value="{{.Token}}">{{end}}
+  <button type="submit">探す</button>
+</form>
+
 {{if .Query}}
-  <p class="muted">Results for <code>{{.Query}}</code></p>
+  <nav class="search-types">
+    {{$q := .Query}}{{$tok := .Token}}{{$all := .SearchAll}}{{$cur := .SearchType}}
+    <a href="/search?q={{urlq $q}}{{if $all}}&amp;all=1{{end}}{{if $tok}}&amp;token={{urlq $tok}}{{end}}" {{if eq $cur ""}}class="active" aria-current="page"{{end}}>すべて</a>
+    {{range $t := searchTypes}}
+    <a href="/search?q={{urlq $q}}&amp;type={{$t}}{{if $tok}}&amp;token={{urlq $tok}}{{end}}" {{if eq $cur $t}}class="active" aria-current="page"{{end}}>{{typeLabel $t $.Lang}}</a>
+    {{end}}
+  </nav>
+
+  <p class="search-summary muted">
+    {{if .Results}}{{.SearchTotal}} 件{{if gt .SearchTotal (len .Results)}}(上位 {{len .Results}} 件を表示){{end}}{{else}}見つかりませんでした{{end}}
+    {{if .SearchWidened}} · すべての語を含むものが無かったので、どれかを含むものを出しています{{end}}
+  </p>
+
   {{if .Results}}
-    {{/* Same row style as /entries — no table to overflow (issue #19). */}}
-    <ul class="entry-rows">
-      {{range .Results}}
-      <li class="entry-row">
-        <div class="entry-row-main">
-          <a class="entry-row-title" href="/entries/{{.Entry.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Entry.Title}}</a>
-          <span class="badge badge-status-{{.Entry.Status}}">{{.Entry.Status}}</span>
-        </div>
-        {{if .Snippet}}
-        <div class="entry-row-snippet">{{snippetHTML .Snippet}}</div>
-        {{end}}
-        <div class="entry-row-meta muted">
-          <span class="badge">{{.Entry.ID}}</span> · {{.Entry.Type}} · score {{printf "%.3f" .Score}}
-        </div>
-      </li>
-      {{end}}
-    </ul>
-  {{else}}
-    <div class="empty">No matches.</div>
+  <ul class="result-list">
+    {{range .Results}}
+    <li class="result">
+      <div class="result-head">
+        <span class="result-kind">{{entryTypeLabel .Entry $.Lang}}</span>
+        <a class="result-title" href="/entries/{{.Entry.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Entry.Title}}</a>
+      </div>
+      {{if .Snippet}}<div class="result-snippet">{{snippetHTML .Snippet}}</div>{{end}}
+      <div class="result-meta muted">{{.Entry.ProjectID}} · {{ltime .Entry.UpdatedAt "date"}}</div>
+    </li>
+    {{end}}
+  </ul>
   {{end}}
+
+  <div class="search-after">
+    <a class="ask-cta" href="{{.AskURL .Query}}">💬 「{{.Query}}」について{{.AskName}}に聞く</a>
+    {{if and (not .SearchAll) (not .SearchType) (gt .SearchHiddenLib 0)}}
+    <a class="muted" href="/search?q={{urlq .Query}}&amp;all=1{{if .Token}}&amp;token={{urlq .Token}}{{end}}">司書の作業記録も含める(+{{.SearchHiddenLib}} 件)</a>
+    {{end}}
+    {{if .SearchAll}}
+    <a class="muted" href="/search?q={{urlq .Query}}{{if .Token}}&amp;token={{urlq .Token}}{{end}}">司書の作業記録を隠す</a>
+    {{end}}
+  </div>
 {{else}}
-  <div class="empty">Type a query in the search box above.</div>
+  <div class="search-empty">
+    <p>過去の罠・教訓・決定・設計・障害、外部の話題を探せます。</p>
+    <p class="muted">探すより聞くほうが早そうなら、<a href="{{.AskURL ""}}">{{.AskName}}に聞いてみてください</a>。</p>
+  </div>
 {{end}}
 {{end}}

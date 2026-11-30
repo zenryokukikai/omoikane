@@ -332,7 +332,7 @@ func TestTalkLibrarianIdentityWithoutRuntime(t *testing.T) {
 			t.Fatalf("%s: default responder still fronts the page despite an active row", path)
 		}
 		// And the header nav names the entry point after the same row.
-		if !strings.Contains(bs, `class="nav-journal"`) || !strings.Contains(bs, "きりん</a>") {
+		if !strings.Contains(bs, `class="nav-main"`) || !strings.Contains(bs, "きりんに聞く</a>") {
 			t.Fatalf("%s: header nav should show the personal librarian regardless of the runtime", path)
 		}
 	}

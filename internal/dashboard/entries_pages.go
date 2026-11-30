@@ -48,6 +48,11 @@ func (h *Handler) entriesList(w http.ResponseWriter, r *http.Request) {
 		Query:             q.Get("q"),
 		IncludeSuperseded: q.Get("include_superseded") == "true",
 	}
+	// Human default: hide librarian work records unless a type is chosen
+	// or ?all=1 (human_view.go).
+	if filter.Type == "" {
+		filter.ExcludeTypes = humanExcludeTypes(r)
+	}
 	// ?space= narrows to one visible space (視界∩指定). A space outside
 	// the viewer's visibility — or one that does not exist — answers
 	// 404, indistinguishable by design (the same oracle-sealing
@@ -130,14 +135,14 @@ func buildQuickViews(f store.EntryFilter, token string) []quickView {
 		return entriesHref(q)
 	}
 	defs := []struct{ Label, Type, Status string }{
-		{"all", "", ""},
-		{"🗂️ librarian output", "librarian_meta", ""},
-		{"⚠️ traps", "trap", ""},
-		{"💡 lessons", "lesson", ""},
-		{"📋 decisions", "decision", ""},
-		{"🏗️ designs", "design", ""},
-		{"🚨 incidents", "incident", ""},
-		{"📝 drafts", "", "DRAFT"},
+		{"すべての知見", "", ""},
+		{typeLabel("trap", ""), "trap", ""},
+		{typeLabel("lesson", ""), "lesson", ""},
+		{typeLabel("decision", ""), "decision", ""},
+		{typeLabel("design", ""), "design", ""},
+		{typeLabel("incident", ""), "incident", ""},
+		{typeLabel("external_finding", ""), "external_finding", ""},
+		{typeLabel("librarian_meta", ""), "librarian_meta", ""},
 	}
 	out := make([]quickView, 0, len(defs))
 	for _, d := range defs {
@@ -478,6 +483,21 @@ func (h *Handler) entry(w http.ResponseWriter, r *http.Request) {
 	}
 	if back, bErr := h.Store.ListRelationsTo(r.Context(), id); bErr == nil {
 		pc.Backlinks = back
+	}
+	// Titles for related entries, so the page can say what they ARE
+	// instead of listing bare ids. Space-aware: an invisible related
+	// entry gets no brief and is not shown (EntryBriefs).
+	{
+		ids := make([]string, 0, len(pc.Relations)+len(pc.Backlinks))
+		for _, rl := range pc.Relations {
+			ids = append(ids, rl.ToID)
+		}
+		for _, rl := range pc.Backlinks {
+			ids = append(ids, rl.FromID)
+		}
+		if b, bErr := h.Store.EntryBriefs(r.Context(), ids); bErr == nil {
+			pc.EntryBriefs = b
+		}
 	}
 	// Reverse-lookup index for this entry (what symptoms/triggers reach it).
 	if syms, sErr := h.Store.EntrySymptoms(r.Context(), id); sErr == nil {

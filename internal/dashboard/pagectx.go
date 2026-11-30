@@ -38,6 +38,23 @@ type pageCtx struct {
 	Entry    *store.Entry
 	History  []*store.EntryHistory
 	Results  []*store.SearchResult
+	// EntryBriefs: titles/types of entries the entry page links to
+	// (relations, backlinks), keyed by id.
+	EntryBriefs map[string]store.EntryBrief
+	// TalkPrefill is the /talk?q= question prefilled into the compose box.
+	TalkPrefill string
+	// HomeFindings: newest external findings (scout), listed apart from
+	// the knowledge lane so their volume does not bury it.
+	HomeFindings []*store.Entry
+	// Search page state (human view): total hits, whether the AND query
+	// was widened to OR, the active type filter, whether librarian
+	// records are included (?all=1), and how many librarian records the
+	// default view hid (so the switch says what it would add).
+	SearchTotal     int
+	SearchWidened   bool
+	SearchType      string
+	SearchAll       bool
+	SearchHiddenLib int
 
 	// Phase 3
 	Signals          *store.EntrySignals

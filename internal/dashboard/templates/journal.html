@@ -1,14 +1,6 @@
 {{define "content"}}
-<nav class="subnav">
-  <a href="/{{if .Token}}?token={{urlq .Token}}{{end}}">Home</a>
-  · <a href="/entries{{if .Token}}?token={{urlq .Token}}{{end}}">Entries</a>
-  · <a href="/search{{if .Token}}?token={{urlq .Token}}{{end}}">Search</a>
-</nav>
-
-<h1>Journal</h1>
-<p class="muted">Each morning the summarizer distils the previous day —
-external findings, new knowledge, and the librarians' work — into one
-readable entry.</p>
+<h1>日誌</h1>
+<p class="muted">毎朝、前の日の外部の話題・新しい知見・司書の働きを1本にまとめた記録です。リポジトリごとの動きは <a href="/activity{{if .Token}}?token={{urlq .Token}}{{end}}">リポジトリの動き</a> にあります。</p>
 
 {{if .Entries}}
 <ul class="journal-list">
@@ -18,12 +10,12 @@ readable entry.</p>
       <span class="j-date">{{journalDate .}}</span>
       <span class="j-title">この日のできごと</span>
     </a>
-    <span class="j-written muted">📝 {{journalPosted .}} に作成</span>
+    <span class="j-written muted">{{journalPosted .}} に作成</span>
   </li>
   {{end}}
 </ul>
 {{template "pager" .Pagination}}
 {{else}}
-<div class="empty">No journals yet. The first one lands tomorrow morning.</div>
+<div class="empty">まだ日誌がありません。最初の1本は翌朝に届きます。</div>
 {{end}}
 {{end}}

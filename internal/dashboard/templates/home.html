@@ -32,6 +32,21 @@
 </section>
 {{end}}
 
+{{with .HomeActivity}}
+<section class="home-journal">
+  <div class="home-journal-head">
+    <span class="home-journal-icon">📈</span>
+    <div>
+      <a class="home-journal-title" href="/entries/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Title}}</a>
+      <div class="muted home-journal-sub">リポジトリの動き</div>
+    </div>
+  </div>
+  <p class="home-journal-teaser">{{activityTeaser .Body 180}}</p>
+  <a class="home-more" href="/entries/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">続きを読む →</a>
+  <a class="home-more muted" href="/activity{{if $.Token}}?token={{urlq $.Token}}{{end}}">リポジトリ別・月次を見る</a>
+</section>
+{{end}}
+
 <section>
   <h2 class="home-h">新しい知見 <a class="home-more" href="/entries{{if .Token}}?token={{urlq .Token}}{{end}}">もっと見る →</a></h2>
   {{if .Entries}}

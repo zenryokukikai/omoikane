@@ -43,15 +43,17 @@ func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
 	// Today's journal teaser — the single most valuable thing on the
 	// front page for a human (issue #21). Non-fatal on error.
 	if js, _, jErr := h.Store.ListEntries(ctx, store.EntryFilter{
-		Type: "librarian_meta", Status: "ACTIVE", Limit: 30,
-	}); jErr == nil {
-		for _, j := range js {
-			if metaKind(j) == "daily_journal" {
-				pc.LatestJournal = j
-				pc.JournalTeaser = teaser(j.Body, 180)
-				break
-			}
-		}
+		Type: "librarian_meta", MetaKind: "daily_journal", Status: "ACTIVE", Limit: 1,
+	}); jErr == nil && len(js) > 0 {
+		pc.LatestJournal = js[0]
+		pc.JournalTeaser = teaser(js[0].Body, 180)
+	}
+	// Latest org-wide repository summary (chronicler) — the "what did
+	// the team do yesterday" read, next to the journal.
+	if as, _, aErr := h.Store.ListEntries(ctx, store.EntryFilter{
+		Type: "librarian_meta", MetaKind: "org_daily", Limit: 1,
+	}); aErr == nil && len(as) > 0 {
+		pc.HomeActivity = as[0]
 	}
 	if fs, _, fErr := h.Store.ListEntries(ctx, store.EntryFilter{Type: "external_finding", Limit: 5}); fErr == nil {
 		pc.HomeFindings = fs
@@ -69,35 +71,22 @@ func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
 // newest first — the human-facing reading index. Journals are
 // librarian_meta entries with metadata.kind=daily_journal, posted ACTIVE.
 func (h *Handler) journalList(w http.ResponseWriter, r *http.Request) {
-	entries, _, err := h.Store.ListEntries(r.Context(), store.EntryFilter{
-		Type: "librarian_meta", Status: "ACTIVE", Limit: 200,
+	// Narrowed in SQL (metadata.kind) — the old path read the newest 200
+	// librarian_meta rows and filtered in memory, which on a busy corpus
+	// held only the last day or two of journals.
+	const pageSize = 30
+	page := pageParam(r)
+	journals, total, err := h.Store.ListEntries(r.Context(), store.EntryFilter{
+		Type: "librarian_meta", MetaKind: "daily_journal", Status: "ACTIVE",
+		Limit: pageSize, Offset: (page - 1) * pageSize,
 	})
 	if err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	journals := make([]*store.Entry, 0, len(entries))
-	for _, e := range entries {
-		if metaKind(e) == "daily_journal" {
-			journals = append(journals, e)
-		}
-	}
-	// Paginate the filtered slice (daily journals are sparse — one per
-	// day — so an in-memory window is fine).
-	const pageSize = 30
-	total := len(journals)
-	page := pageParam(r)
-	start := (page - 1) * pageSize
-	if start > total {
-		start = total
-	}
-	end := start + pageSize
-	if end > total {
-		end = total
-	}
 	pc := h.renderCtx(r)
 	pc.Title = "omoikane — journal"
-	pc.Entries = journals[start:end]
+	pc.Entries = journals
 	pc.Pagination = buildPagination(r, total, page, pageSize)
 	h.render(w, "journal", pc)
 }

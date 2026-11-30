@@ -30,3 +30,19 @@ func TestExcludeTypesListAndSearch(t *testing.T) {
 		t.Fatalf("unfiltered search = %d, want 2", n)
 	}
 }
+
+// MetaKind narrows the list to one metadata.kind (journals, repo
+// activity) without scanning in memory.
+func TestListEntriesMetaKind(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	_ = s.CreateProject(ctx, &Project{ID: "p", Name: "P"})
+	orgID, _ := s.CreateEntry(ctx, &Entry{ProjectID: "p", Type: "librarian_meta",
+		Title: "org", Body: "x", Status: "ACTIVE", Metadata: []byte(`{"kind":"org_daily"}`)})
+	_, _ = s.CreateEntry(ctx, &Entry{ProjectID: "p", Type: "librarian_meta",
+		Title: "repo", Body: "x", Status: "ACTIVE", Metadata: []byte(`{"kind":"repo_daily"}`)})
+	list, total, err := s.ListEntries(ctx, EntryFilter{MetaKind: "org_daily", Limit: 10})
+	if err != nil || total != 1 || len(list) != 1 || list[0].ID != orgID {
+		t.Fatalf("MetaKind=org_daily → %d %v err=%v, want just the org entry", total, list, err)
+	}
+}

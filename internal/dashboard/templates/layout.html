@@ -16,6 +16,7 @@
     <a href="/search{{if .Token}}?token={{urlq .Token}}{{end}}">🔎 探す</a>
     <a href="{{.AskURL ""}}" title="ナレッジベースを調べて答えます">{{if .NavLibrarian}}{{with .LibrarianIconURL .NavLibrarian}}<img class="nav-libicon" src="{{.}}" alt="">{{else}}{{$.NavLibrarian.IconText}}{{end}}{{else}}💬{{end}} {{.AskName}}に聞く</a>
     <a href="/journal{{if .Token}}?token={{urlq .Token}}{{end}}">📖 日誌</a>
+    <a href="/activity{{if .Token}}?token={{urlq .Token}}{{end}}" title="リポジトリの commit・PR・CI の日次 / 月次まとめ">📈 リポジトリ</a>
     {{if .Me}}<a href="/entries/new{{if .Token}}?token={{urlq .Token}}{{end}}">✏️ 書く</a>{{end}}
   </nav>
   <span class="spacer"></span>

@@ -512,10 +512,10 @@ func TestNavLibrarianShownWithoutRuntime(t *testing.T) {
 		t.Fatalf("GET /: code=%d", code)
 	}
 	// Name shows in the nav, not the default responder fallback.
-	if !strings.Contains(bs, "きりん</a>") {
+	if !strings.Contains(bs, "きりんに聞く</a>") {
 		t.Fatalf("nav should show the personal librarian name with the runtime off:\n%s", bs)
 	}
-	if strings.Contains(bs, "🎩 "+talkAgentName()) {
+	if strings.Contains(bs, talkAgentName()+"に聞く") {
 		t.Fatal("nav fell back to the default responder despite an active librarian row")
 	}
 	// The uploaded icon renders (versioned <img>), not the text glyph.
@@ -535,7 +535,7 @@ func TestNavLibrarianFallsBackWithoutRow(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("GET /: code=%d", code)
 	}
-	if !strings.Contains(bs, "🎩 "+talkAgentName()) {
+	if !strings.Contains(bs, talkAgentName()+"に聞く") {
 		t.Fatalf("nav should show the default responder when there is no librarian row:\n%s", bs)
 	}
 	if strings.Contains(bs, `class="nav-libicon"`) {

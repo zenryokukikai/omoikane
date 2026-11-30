@@ -151,7 +151,7 @@ func TestHomeRendersBothProjectAndEntryTables(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("status=%d", code)
 	}
-	for _, want := range []string{"Projects", "🆕 新着", "Mask trap v2", "<span class=\"badge\">p</span>"} {
+	for _, want := range []string{"プロジェクト", "新しい知見", "Mask trap v2", `href="/projects/p"`} {
 		if !bytes.Contains(body, []byte(want)) {
 			t.Errorf("missing %q in body", want)
 		}
@@ -161,10 +161,10 @@ func TestHomeRendersBothProjectAndEntryTables(t *testing.T) {
 func TestHomeEmptyState(t *testing.T) {
 	srv := mount(t, newDashStore(t), true)
 	_, body := get(t, srv, "/", "")
-	if !bytes.Contains(body, []byte("No projects yet")) {
+	if !bytes.Contains(body, []byte("プロジェクトはまだありません")) {
 		t.Fatalf("expected empty-state for projects: %s", body)
 	}
-	if !bytes.Contains(body, []byte("No entries yet")) {
+	if !bytes.Contains(body, []byte("まだ知見がありません")) {
 		t.Fatalf("expected empty-state for entries: %s", body)
 	}
 }
@@ -209,9 +209,11 @@ func TestEntryPageRendersAllFields(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("status=%d", code)
 	}
-	for _, want := range []string{"Symptom", "Root cause", "Resolution",
-		"Prohibited", "Attempted approaches", "Observed behavior",
-		"Hypotheses", "Scope", "Metadata"} {
+	// Structured fields read as plain Japanese labels; Scope/Metadata
+	// stay on the page, folded under 詳細 (UX pass 2026-11).
+	for _, want := range []string{"症状", "原因", "解決",
+		"やってはいけないこと", "試したこと", "観察した挙動",
+		"仮説", "Scope", "Metadata", `class="entry-details"`} {
 		if !bytes.Contains(body, []byte(want)) {
 			t.Errorf("missing field %q", want)
 		}
@@ -259,7 +261,7 @@ func TestEntryAsOfHistoricalSnapshot(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("status=%d", code)
 	}
-	if !bytes.Contains(body, []byte("Showing snapshot as of")) {
+	if !bytes.Contains(body, []byte("時点の版を表示しています")) {
 		t.Fatal("expected as_of banner")
 	}
 	if !bytes.Contains(body, []byte(">v1<")) {
@@ -310,7 +312,7 @@ func TestSearchPageWithResults(t *testing.T) {
 	// The excerpt around the match, highlighted (issue #138). Without it
 	// the results page is a list of titles and a reader has to open each
 	// entry to find out whether it was the one they wanted.
-	if !bytes.Contains(body, []byte(`class="entry-row-snippet"`)) {
+	if !bytes.Contains(body, []byte(`class="result-snippet"`)) {
 		t.Fatalf("search results have no snippet row: %s", body)
 	}
 	if !bytes.Contains(body, []byte("<mark>")) {
@@ -358,7 +360,7 @@ func TestSnippetHTMLMarkerInBodyStaysInert(t *testing.T) {
 func TestSearchPageEmptyQuery(t *testing.T) {
 	srv := mount(t, newDashStore(t), true)
 	_, body := get(t, srv, "/search", "")
-	if !bytes.Contains(body, []byte("Type a query")) {
+	if !bytes.Contains(body, []byte(`class="search-empty"`)) {
 		t.Fatalf("expected empty-state: %s", body)
 	}
 }
@@ -366,7 +368,7 @@ func TestSearchPageEmptyQuery(t *testing.T) {
 func TestSearchPageNoResults(t *testing.T) {
 	srv := mount(t, newDashStore(t), true)
 	_, body := get(t, srv, "/search?q=nothingmatches", "")
-	if !bytes.Contains(body, []byte("No matches")) {
+	if !bytes.Contains(body, []byte("見つかりませんでした")) {
 		t.Fatalf("expected no-matches: %s", body)
 	}
 }

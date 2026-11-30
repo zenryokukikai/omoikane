@@ -58,18 +58,29 @@ func TestEntriesListNoFilter(t *testing.T) {
 	b, _ := io.ReadAll(resp.Body)
 	body := string(b)
 
-	// All four titles should be present
-	for _, want := range []string{"trap-a", "trap-b", "lesson-a", "summary-of-trap-a"} {
+	// Human default (UX pass 2026-11): the knowledge entries show,
+	// librarian work records do not.
+	for _, want := range []string{"trap-a", "trap-b", "lesson-a"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("expected to find %q in body", want)
 		}
+	}
+	if strings.Contains(body, "summary-of-trap-a") {
+		t.Error("librarian_meta must be hidden from the default /entries view")
+	}
+	// ...and come back with ?all=1.
+	resp2, _ := http.Get(srv.URL + "/entries?all=1")
+	b2, _ := io.ReadAll(resp2.Body)
+	resp2.Body.Close()
+	if !strings.Contains(string(b2), "summary-of-trap-a") {
+		t.Error("?all=1 must include librarian_meta")
 	}
 	// Form should be rendered
 	if !strings.Contains(body, `<form method="get" action="/entries"`) {
 		t.Error("filter form missing")
 	}
-	// "Showing N of M" counter
-	if !strings.Contains(body, "matching entries") {
+	// Count line
+	if !strings.Contains(body, "3 件") {
 		t.Error("counter text missing")
 	}
 }
@@ -177,7 +188,7 @@ func TestHomeQuickViewLinks(t *testing.T) {
 		`href="/entries?type=external_finding`,
 		`href="/entries?type=trap`,
 		`href="/entries?type=lesson`,
-		`href="/entries?status=DRAFT`,
+		`href="/entries?type=decision`,
 	} {
 		if !strings.Contains(body, link) {
 			t.Errorf("home page should include quick-view link %q", link)
@@ -199,9 +210,6 @@ func TestEntriesPageQuickViewChips(t *testing.T) {
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	body := string(b)
-	if !strings.Contains(body, "Quick views:") {
-		t.Error("/entries should label the chip row 'Quick views:'")
-	}
 	for _, link := range []string{
 		`href="/entries?type=librarian_meta`,
 		`href="/entries?type=trap`,
@@ -230,10 +238,10 @@ func TestEntriesQuickViewActiveMarker(t *testing.T) {
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	body := string(b)
-	if !strings.Contains(body, `class="active" aria-current="page">⚠️ traps</a>`) {
+	if !strings.Contains(body, `class="active" aria-current="page">⚠️ 罠</a>`) {
 		t.Error("type=trap should mark the traps quick view active")
 	}
-	if strings.Contains(body, `class="active" aria-current="page">all</a>`) {
+	if strings.Contains(body, `class="active" aria-current="page">すべての知見</a>`) {
 		t.Error("the 'all' quick view must not be active under type=trap")
 	}
 

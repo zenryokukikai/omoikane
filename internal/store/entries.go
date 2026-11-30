@@ -160,7 +160,30 @@ func (s *Store) CreateEntry(ctx context.Context, e *Entry) (string, error) {
 // outside the visible spaces reports "does not exist" — rendering it as
 // a live link would be an existence oracle for hidden ids.
 func (s *Store) EntriesExist(ctx context.Context, ids []string) (map[string]bool, error) {
-	out := map[string]bool{}
+	brief, err := s.EntryBriefs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(brief))
+	for id := range brief {
+		out[id] = true
+	}
+	return out, nil
+}
+
+// EntryBrief is the minimum a page needs to show a link to an entry:
+// its title and type. Returned by EntryBriefs.
+type EntryBrief struct {
+	ID    string
+	Title string
+	Type  string
+}
+
+// EntryBriefs returns {id → brief} for every id in ids that exists and
+// is visible under ctx (same space rule as EntriesExist, which is built
+// on it). One SQL round-trip regardless of len(ids).
+func (s *Store) EntryBriefs(ctx context.Context, ids []string) (map[string]EntryBrief, error) {
+	out := map[string]EntryBrief{}
 	if len(ids) == 0 {
 		return out, nil
 	}
@@ -170,7 +193,7 @@ func (s *Store) EntriesExist(ctx context.Context, ids []string) (map[string]bool
 		placeholders[i] = "?"
 		args[i] = id
 	}
-	q := `SELECT id FROM entries WHERE id IN (` + strings.Join(placeholders, ",") + `)`
+	q := `SELECT id, title, type FROM entries WHERE id IN (` + strings.Join(placeholders, ",") + `)`
 	if cond, condArgs := spaceCond(ctx, ""); cond != "" {
 		q += " AND " + cond
 		args = append(args, condArgs...)
@@ -181,11 +204,11 @@ func (s *Store) EntriesExist(ctx context.Context, ids []string) (map[string]bool
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var b EntryBrief
+		if err := rows.Scan(&b.ID, &b.Title, &b.Type); err != nil {
 			return nil, err
 		}
-		out[id] = true
+		out[b.ID] = b
 	}
 	return out, rows.Err()
 }
@@ -477,15 +500,32 @@ func (s *Store) SetEnrichment(ctx context.Context, id string, version int) error
 	return nil
 }
 
+// typeConds is the single definition of the type filter shared by the
+// list and search paths: Type (exact) and ExcludeTypes (NOT IN).
+func typeConds(f EntryFilter, alias string) (conds []string, args []any) {
+	if f.Type != "" {
+		conds = append(conds, alias+".type = ?")
+		args = append(args, f.Type)
+	}
+	if len(f.ExcludeTypes) > 0 {
+		ph := make([]string, len(f.ExcludeTypes))
+		for i, t := range f.ExcludeTypes {
+			ph[i] = "?"
+			args = append(args, t)
+		}
+		conds = append(conds, alias+".type NOT IN ("+strings.Join(ph, ",")+")")
+	}
+	return conds, args
+}
+
 func buildListConditions(f EntryFilter) (conds []string, args []any, joinTag string) {
 	if f.ProjectID != "" {
 		conds = append(conds, "e.project_id = ?")
 		args = append(args, f.ProjectID)
 	}
-	if f.Type != "" {
-		conds = append(conds, "e.type = ?")
-		args = append(args, f.Type)
-	}
+	tc, ta := typeConds(f, "e")
+	conds = append(conds, tc...)
+	args = append(args, ta...)
 	if f.Status != "" {
 		conds = append(conds, "e.status = ?")
 		args = append(args, f.Status)

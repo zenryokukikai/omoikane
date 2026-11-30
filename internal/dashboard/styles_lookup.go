@@ -93,7 +93,6 @@ const stylesLookup = `/* Reverse-lookup page form. */
 
 // stylesChrome: misc chrome: lang toggle, banners, subnav, signals badges, wiki links, hier list.
 const stylesChrome = `/* Language toggle in the header */
-.lang-toggle { font-size: 0.85rem; }
 .pager-info { font-family: var(--font-mono); font-size: 0.8rem; color: var(--muted); }
 .empty { padding: 2rem; text-align: center; color: var(--muted); background: var(--surface);
          border: 1px dashed var(--border); border-radius: 6px; }

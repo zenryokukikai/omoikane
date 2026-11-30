@@ -8,64 +8,69 @@
 </head>
 <body>
 <header>
-  <a href="/{{if .Token}}?token={{urlq .Token}}{{end}}">omoikane</a>
-  <a href="/journal{{if .Token}}?token={{urlq .Token}}{{end}}" class="nav-journal">Journal</a>
-  <a href="/talk" class="nav-journal" title="ナレッジベースを検索して答える応対エージェント">{{if .NavLibrarian}}{{with .LibrarianIconURL .NavLibrarian}}<img class="nav-libicon" src="{{.}}" alt="">{{else}}{{$.NavLibrarian.IconText}}{{end}} {{.NavLibrarian.Name}}{{else}}🎩 {{talkAgentName}}{{end}}</a>
-  {{if .Me}}<a href="/entries/new" class="nav-journal" title="新しいエントリを書く">✏️ 新規</a>{{end}}
-  <a href="/bookmarks" class="nav-journal" title="自分のブックマーク">🔖</a>
-  <a href="/search{{if .Token}}?token={{urlq .Token}}{{end}}" class="muted">search</a>
-  <a href="{{navURL "" .Token (langSwitch .Lang)}}" class="muted lang-toggle" title="Switch display language">
-    {{if eq .Lang "en"}}🌐 日本語{{else}}🌐 English{{end}}
-  </a>
+  {{/* Human header (UX pass 2026-11): the two things a person does here —
+       find knowledge and ask — plus reading (journal) and writing. Every
+       ops/admin page still exists; they live in the one ⚙ 運用 menu. */}}
+  <a href="/{{if .Token}}?token={{urlq .Token}}{{end}}" class="brand">omoikane</a>
+  <nav class="nav-main">
+    <a href="/search{{if .Token}}?token={{urlq .Token}}{{end}}">🔎 探す</a>
+    <a href="{{.AskURL ""}}" title="ナレッジベースを調べて答えます">{{if .NavLibrarian}}{{with .LibrarianIconURL .NavLibrarian}}<img class="nav-libicon" src="{{.}}" alt="">{{else}}{{$.NavLibrarian.IconText}}{{end}}{{else}}💬{{end}} {{.AskName}}に聞く</a>
+    <a href="/journal{{if .Token}}?token={{urlq .Token}}{{end}}">📖 日誌</a>
+    {{if .Me}}<a href="/entries/new{{if .Token}}?token={{urlq .Token}}{{end}}">✏️ 書く</a>{{end}}
+  </nav>
+  <span class="spacer"></span>
+  <form method="get" action="/search" class="header-search">
+    <input type="search" name="q" value="{{.Query}}" placeholder="キーワードで探す…" autocomplete="off" aria-label="検索">
+    {{if .Token}}<input type="hidden" name="token" value="{{.Token}}">{{end}}
+  </form>
   <details class="nav-ops">
-    <summary title="運用・管理ページ">⚙</summary>
+    <summary title="自分の設定と運用・管理">⚙</summary>
     <nav class="nav-ops-menu">
       {{if .Me}}
+      <a href="/u/{{.Me.ID}}{{if .Token}}?token={{urlq .Token}}{{end}}">👤 プロフィール</a>
+      <a href="/bookmarks{{if .Token}}?token={{urlq .Token}}{{end}}">🔖 ブックマーク</a>
       <a href="/entries?space=p-{{.Me.ID}}{{if .Token}}&amp;token={{urlq .Token}}{{end}}">🔒 個人スペース</a>
-      {{if .LibrarianEnabled}}<a href="/my/librarian{{if .Token}}?token={{urlq .Token}}{{end}}">🤖 個人司書</a>{{end}}
+      {{if .LibrarianEnabled}}<a href="/my/librarian{{if .Token}}?token={{urlq .Token}}{{end}}">🤖 個人司書の設定</a>{{end}}
+      <a href="{{navURL "" .Token (langSwitch .Lang)}}">{{if eq .Lang "en"}}🌐 日本語{{else}}🌐 English{{end}}</a>
       <hr>
       {{end}}
-      <a href="/directives">🧭 巡回指示</a>
-      <a href="/chat{{if .Token}}?token={{urlq .Token}}{{end}}">💬 Chat(司書)</a>
-      <a href="/agents{{if .Token}}?token={{urlq .Token}}{{end}}">🤖 Agents</a>
-      <a href="/members{{if .Token}}?token={{urlq .Token}}{{end}}">👥 Members</a>
-      <a href="/admin/spaces{{if .Token}}?token={{urlq .Token}}{{end}}">🗂 Spaces</a>
-      <a href="/review-queue{{if .Token}}?token={{urlq .Token}}{{end}}">Review queue</a>
+      <span class="nav-ops-label">さがし方</span>
+      <a href="/entries{{if .Token}}?token={{urlq .Token}}{{end}}">📚 一覧で絞り込む</a>
+      <a href="/lookup{{if .Token}}?token={{urlq .Token}}{{end}}">🔎 困りごとから逆引き</a>
       <hr>
+      <span class="nav-ops-label">運用</span>
+      <a href="/directives">🧭 巡回指示</a>
+      <a href="/chat{{if .Token}}?token={{urlq .Token}}{{end}}">💬 司書のチャット</a>
+      <a href="/review-queue{{if .Token}}?token={{urlq .Token}}{{end}}">Review queue</a>
       <a href="/browse{{if .Token}}?token={{urlq .Token}}{{end}}">Browse</a>
       <a href="/index{{if .Token}}?token={{urlq .Token}}{{end}}">Index</a>
       <a href="/clusters{{if .Token}}?token={{urlq .Token}}{{end}}">Clusters</a>
       <a href="/situations{{if .Token}}?token={{urlq .Token}}{{end}}">Situations</a>
       <hr>
-      <a href="/lookup{{if .Token}}?token={{urlq .Token}}{{end}}">🔎 Lookup(逆引き)</a>
+      <span class="nav-ops-label">管理</span>
+      <a href="/agents{{if .Token}}?token={{urlq .Token}}{{end}}">🤖 Agents</a>
+      <a href="/members{{if .Token}}?token={{urlq .Token}}{{end}}">👥 Members</a>
+      <a href="/admin/spaces{{if .Token}}?token={{urlq .Token}}{{end}}">🗂 Spaces</a>
+      {{if .Me}}
+      <form method="post" action="/agents/issue{{if .Token}}?token={{urlq .Token}}{{end}}" class="nav-ops-form">
+        <input type="hidden" name="note" value="issued from ops menu">
+        <button type="submit" title="エージェント招待コードを発行">🎟️ 招待コードを発行</button>
+      </form>
+      {{end}}
       <a href="/skill.md" title="AI エージェント向けオンボーディング">skill.md</a>
     </nav>
   </details>
-  <span class="spacer"></span>
-  <form method="get" action="/search" class="header-search">
-    <input type="search" name="q" value="{{.Query}}" placeholder="search entries…" autocomplete="off">
-    {{if .Token}}<input type="hidden" name="token" value="{{.Token}}">{{end}}
-    <button type="submit">go</button>
-  </form>
   {{if .Me}}
-  {{if eq .Me.Role "admin"}}
-  <a href="/members{{if .Token}}?token={{urlq .Token}}{{end}}" class="muted" title="Manage members &amp; roles">👥 Members</a>
-  {{end}}
-  <form method="post" action="/agents/issue{{if .Token}}?token={{urlq .Token}}{{end}}" class="header-invite-form">
-    <input type="hidden" name="note" value="issued from header">
-    <button type="submit" class="header-invite" title="Issue an agent invitation code right now">🎟️ Invite</button>
-  </form>
-  <a href="/u/{{.Me.ID}}{{if .Token}}?token={{urlq .Token}}{{end}}" class="header-user" title="Your profile">
+  <a href="/u/{{.Me.ID}}{{if .Token}}?token={{urlq .Token}}{{end}}" class="header-user" title="{{if .Me.Email}}{{.Me.Email}}{{else}}{{.Me.Name}}{{end}}">
     {{if .Me.AvatarURL}}<img class="avatar" src="{{.Me.AvatarURL}}" alt="" referrerpolicy="no-referrer">
     {{else}}<span class="avatar avatar-placeholder">{{if .Me.Email}}{{slice .Me.Email 0 1}}{{else}}{{slice .Me.Name 0 1}}{{end}}</span>{{end}}
-    <span class="header-user-name">{{if .Me.Email}}{{.Me.Email}}{{else}}{{.Me.Name}}{{end}}</span>
   </a>
   {{end}}
 </header>
 <main>
 {{block "content" .}}{{end}}
 </main>
-<footer>omoikane · audit dashboard · <span class="muted">v{{appVersion}}</span></footer>
+<footer>omoikane · <span class="muted">v{{appVersion}}</span></footer>
 <script>
 // Localize every ltime-helper-rendered <time> into the viewer's timezone
 // (#43). Server text is UTC (the no-JS fallback); this rewrites it using

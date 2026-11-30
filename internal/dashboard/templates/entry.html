@@ -12,165 +12,184 @@
 </article>
 {{end}}
 {{else}}
+{{/* Entry page (human view, UX pass 2026-11): what the knowledge says
+     comes first — title, kind, the structured fields, the body — then
+     related knowledge by title, then everything agents and auditors use
+     (ids, version, validity, signals, cases, metadata) folded under
+     「詳細」. Nothing is removed. */}}
 {{with .Entry}}
-{{if $.AsOf}}<div class="banner">Showing snapshot as of <code>{{$.AsOf}}</code>. <a href="/entries/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">View current</a></div>{{end}}
-<p class="muted">
+{{if $.AsOf}}<div class="banner">{{$.AsOf}} 時点の版を表示しています。<a href="/entries/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">最新を見る</a></div>{{end}}
+{{if eq .Status "SUPERSEDED"}}<div class="banner">この知見は新しいものに置き換えられています{{if .SupersededBy}} → <a href="/entries/{{.SupersededBy}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">新しい版</a>{{end}}</div>{{end}}
+{{if eq .Status "ARCHIVED"}}<div class="banner">この知見はアーカイブされています(今は当てはまらない可能性があります)。</div>{{end}}
+
+<div class="entry-kicker">
+  <span class="result-kind">{{entryTypeLabel . $.Lang}}</span>
   <a href="/projects/{{.ProjectID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.ProjectID}}</a>
-  · <span class="badge">{{.ID}}</span>
-  · <span class="badge">{{.Type}}</span>
-  · <span class="badge badge-status-{{.Status}}">{{.Status}}</span>
-  {{if $.EntrySpaceName}}· <span class="badge badge-space">🔒 {{$.EntrySpaceName}}</span>{{end}}
-  · updated {{ltime .UpdatedAt "dt"}}
-  · v{{.Version}}
-  · <a href="/entries/{{.ID}}/history{{if $.Token}}?token={{urlq $.Token}}{{end}}">history</a>
-  {{if $.Me}}· <button id="bm-btn" class="bm-btn{{if $.Bookmarked}} bm-on{{end}}" onclick="bmToggle('{{.ID}}')" title="ブックマーク">{{if $.Bookmarked}}🔖 保存済み{{else}}🔖 ブックマーク{{end}}</button>{{end}}
-</p>
-<h1>{{.Title}}</h1>
-{{if $.EntryAuthor}}
-<div class="entry-author-card">
-  {{if $.EntryAuthor.AvatarURL}}<img class="entry-author-avatar" src="{{$.EntryAuthor.AvatarURL}}" alt="" referrerpolicy="no-referrer">{{else}}<span class="entry-author-avatar entry-author-avatar-ph">{{slice $.EntryAuthor.Name 0 1}}</span>{{end}}
-  <div class="entry-author-info">
-    <a class="entry-author-name" href="/u/{{$.EntryAuthor.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{$.EntryAuthor.Name}}</a>
-    <span class="entry-author-date">{{ltime .CreatedAt "dt"}} に投稿</span>
-  </div>
+  {{if $.EntrySpaceName}}<span class="badge badge-space">🔒 {{$.EntrySpaceName}}</span>{{end}}
+  <span class="muted">{{ltime .UpdatedAt "date"}} 更新</span>
 </div>
-{{end}}
+<h1>{{.Title}}</h1>
+<div class="entry-actions">
+  {{if $.EntryAuthor}}
+  <span class="entry-author-inline">
+    {{if $.EntryAuthor.AvatarURL}}<img class="entry-author-avatar" src="{{$.EntryAuthor.AvatarURL}}" alt="" referrerpolicy="no-referrer">{{else}}<span class="entry-author-avatar entry-author-avatar-ph">{{slice $.EntryAuthor.Name 0 1}}</span>{{end}}
+    <a class="entry-author-name" href="/u/{{$.EntryAuthor.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{$.EntryAuthor.Name}}</a>
+  </span>
+  {{end}}
+  {{if $.Me}}<button id="bm-btn" class="bm-btn{{if $.Bookmarked}} bm-on{{end}}" onclick="bmToggle('{{.ID}}')" title="ブックマーク">{{if $.Bookmarked}}🔖 保存済み{{else}}🔖 ブックマーク{{end}}</button>{{end}}
+  <a class="ask-cta" href="{{$.AskURL (print "「" .Title "」(" .ID ")について教えて")}}">💬 これについて{{$.AskName}}に聞く</a>
+</div>
+
+{{if .Symptom}}<div class="field"><div class="label">症状</div><div class="body md">{{renderContent $.Ctx .Symptom $.Token}}</div></div>{{end}}
+{{if .RootCause}}<div class="field"><div class="label">原因</div><div class="body md">{{renderContent $.Ctx .RootCause $.Token}}</div></div>{{end}}
+{{if .Resolution}}<div class="field"><div class="label">解決</div><div class="body md">{{renderContent $.Ctx .Resolution $.Token}}</div></div>{{end}}
+{{if .Prohibited}}<div class="field field-warn"><div class="label">やってはいけないこと</div><div class="body md">{{renderContent $.Ctx .Prohibited $.Token}}</div></div>{{end}}
+{{if .AttemptedApproaches}}<div class="field"><div class="label">試したこと</div><div class="body md">{{renderContent $.Ctx .AttemptedApproaches $.Token}}</div></div>{{end}}
+{{if .ObservedBehavior}}<div class="field"><div class="label">観察した挙動</div><div class="body md">{{renderContent $.Ctx .ObservedBehavior $.Token}}</div></div>{{end}}
+{{if .Hypotheses}}<div class="field"><div class="label">仮説</div><div class="body md">{{renderContent $.Ctx .Hypotheses $.Token}}</div></div>{{end}}
+
+<div class="body md entry-body">{{if eq .BodyFormat "markdown"}}{{renderContent $.Ctx .Body $.Token}}{{else}}{{wikiLinks .Body $.Token}}{{end}}</div>
+
+{{if .Tags}}<div class="entry-tags">{{range .Tags}}<a class="badge" href="/entries?tag={{urlq .}}{{if $.Token}}&amp;token={{urlq $.Token}}{{end}}">{{.}}</a>{{end}}</div>{{end}}
 
 {{with $.Project}}{{if .Overview}}
 <details class="project-primer">
-  <summary>📌 プロジェクト「{{.Name}}」とは — ドメイン入門(クリックで展開)</summary>
+  <summary>📌 プロジェクト「{{.Name}}」とは</summary>
   <div class="project-primer-body md">{{renderContent $.Ctx .Overview $.Token}}</div>
 </details>
 {{else if .Description}}
 <p class="project-primer-desc muted">📌 {{.Name}}: {{.Description}}</p>
 {{end}}{{end}}
-
-{{if .Tags}}
-<div class="field">
-  <div class="label">Tags</div>
-  {{range .Tags}}<span class="badge">{{.}}</span>{{end}}
-</div>
 {{end}}
 
-{{if .Symptom}}<div class="field"><div class="label">Symptom</div><div class="body md">{{renderContent $.Ctx .Symptom $.Token}}</div></div>{{end}}
-{{if .RootCause}}<div class="field"><div class="label">Root cause</div><div class="body md">{{renderContent $.Ctx .RootCause $.Token}}</div></div>{{end}}
-{{if .Resolution}}<div class="field"><div class="label">Resolution</div><div class="body md">{{renderContent $.Ctx .Resolution $.Token}}</div></div>{{end}}
-{{if .Prohibited}}<div class="field"><div class="label">Prohibited</div><div class="body md">{{renderContent $.Ctx .Prohibited $.Token}}</div></div>{{end}}
-{{if .AttemptedApproaches}}<div class="field"><div class="label">Attempted approaches</div><div class="body md">{{renderContent $.Ctx .AttemptedApproaches $.Token}}</div></div>{{end}}
-{{if .ObservedBehavior}}<div class="field"><div class="label">Observed behavior</div><div class="body md">{{renderContent $.Ctx .ObservedBehavior $.Token}}</div></div>{{end}}
-{{if .Hypotheses}}<div class="field"><div class="label">Hypotheses</div><div class="body md">{{renderContent $.Ctx .Hypotheses $.Token}}</div></div>{{end}}
-
-<div class="field"><div class="label">Body ({{.BodyFormat}})</div><div class="body md">{{if eq .BodyFormat "markdown"}}{{renderContent $.Ctx .Body $.Token}}{{else}}{{wikiLinks .Body $.Token}}{{end}}</div></div>
-
-<div class="field">
-  <div class="label">Validity</div>
-  <div class="muted">
-    valid_from: {{ltime .ValidFrom "dt"}}
-    {{if .ValidTo}} · valid_to: {{ltime .ValidTo "dt"}}{{end}}
-    {{if .SupersededBy}} · superseded_by: <span class="badge">{{.SupersededBy}}</span>{{end}}
-    {{if .InvalidationReason}} · reason: {{.InvalidationReason}}{{end}}
-  </div>
-</div>
-
-{{if .Scope}}<div class="field"><div class="label">Scope</div><div class="body"><code>{{printf "%s" .Scope}}</code></div></div>{{end}}
-{{if .Metadata}}<div class="field"><div class="label">Metadata</div><div class="body"><pre class="meta-json">{{printf "%s" .Metadata}}</pre></div></div>{{end}}
-{{end}}
-
-{{if .Signals}}
-<h2>Usage signals</h2>
-<table class="signals">
-  <tr><th>Total</th><th>Helpful</th><th>Partial</th><th>Not helpful</th><th>Misleading</th><th>Unknown</th><th>Score</th></tr>
-  <tr>
-    <td>{{.Signals.TotalUses}}</td>
-    <td>{{.Signals.HelpfulCount}}</td>
-    <td>{{.Signals.PartialCount}}</td>
-    <td>{{.Signals.NotHelpfulCount}}</td>
-    <td>{{.Signals.MisleadingCount}}</td>
-    <td>{{.Signals.UnknownCount}}</td>
-    <td>{{if .Signals.HelpfulnessScore}}{{printf "%.2f" (deref .Signals.HelpfulnessScore)}}{{else}}<span class="muted">—</span>{{end}}</td>
-  </tr>
-</table>
-{{end}}
-
-{{if .Cases}}
-<h2>Recent cases</h2>
-<table>
-  <thead><tr><th>Case</th><th>Retrieved</th><th>Outcome</th><th>Result</th><th>Trigger</th></tr></thead>
-  <tbody>
-    {{range .Cases}}
-    <tr>
-      <td><span class="badge">{{trunc .CaseID 16}}</span></td>
-      <td class="muted">{{ltime .RetrievedAt "dt"}}</td>
-      <td>{{if .Outcome}}<span class="badge">{{.Outcome}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
-      <td>{{if .Result}}<span class="badge">{{.Result}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
-      <td class="muted">{{trunc .TriggerQuery 60}}</td>
-    </tr>
-    {{end}}
-  </tbody>
-</table>
-{{end}}
-
-{{if .Relations}}
-<h2>Relations</h2>
-<table>
-  <thead><tr><th>Type</th><th>To</th><th>Confidence</th><th>Source</th></tr></thead>
-  <tbody>
-    {{range .Relations}}
-    <tr>
-      <td><span class="badge">{{.RelType}}</span></td>
-      <td><a href="/entries/{{.ToID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.ToID}}</a></td>
-      <td>{{printf "%.2f" .Confidence}}</td>
-      <td class="muted">{{.Source}}</td>
-    </tr>
-    {{end}}
-  </tbody>
-</table>
-{{end}}
-
-{{if .Backlinks}}
-<h2>Backlinks</h2>
-<table>
-  <thead><tr><th>From</th><th>Type</th><th>Source</th></tr></thead>
-  <tbody>
-    {{range .Backlinks}}
-    <tr>
-      <td><a href="/entries/{{.FromID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.FromID}}</a></td>
-      <td><span class="badge">{{.RelType}}</span></td>
-      <td class="muted">{{.Source}}</td>
-    </tr>
-    {{end}}
-  </tbody>
-</table>
+{{if or .Relations .Backlinks}}
+<h2>関連する知見</h2>
+<ul class="related-list">
+  {{range $rl := .Relations}}{{with index $.EntryBriefs $rl.ToID}}{{if ne .Type "librarian_meta"}}
+  <li><span class="related-rel muted">{{relLabel $rl.RelType $.Lang}}</span> <span class="result-kind">{{typeLabel .Type $.Lang}}</span> <a href="/entries/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Title}}</a></li>
+  {{end}}{{end}}{{end}}
+  {{range $rl := .Backlinks}}{{with index $.EntryBriefs $rl.FromID}}{{if ne .Type "librarian_meta"}}
+  <li><span class="related-rel muted">{{relLabel $rl.RelType $.Lang}}</span> <span class="result-kind">{{typeLabel .Type $.Lang}}</span> <a href="/entries/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Title}}</a></li>
+  {{end}}{{end}}{{end}}
+</ul>
 {{end}}
 
 {{if .EntryUseCases}}
-<h2>🔎 所属ユースケース <span class="muted" style="font-size:0.7em;font-weight:normal;">このエントリが扱う問題類型(indexer 供給)</span></h2>
+<h2>扱っている困りごと</h2>
 <div class="rev-chips">
   {{range .EntryUseCases}}
   <a class="rev-chip" href="{{navURL (print "/use_cases/" .Slug) $.Token $.Lang}}" title="{{.NameJA}} / {{.NameEN}}">
-    {{if eq $.Lang "en"}}{{.NameEN}}{{else}}{{.NameJA}}{{end}}{{if .Domain}} <span class="rev-domain">{{.Domain}}</span>{{end}}
+    {{if eq $.Lang "en"}}{{.NameEN}}{{else}}{{.NameJA}}{{end}}
   </a>
   {{end}}
 </div>
 {{end}}
 
-{{if or .EntrySymptoms .EntryTriggers}}
-<h2>🩹 症状 / トリガ <span class="muted" style="font-size:0.7em;font-weight:normal;">legacy 逆引き(indexer 初期版)</span></h2>
-{{if .EntrySymptoms}}
-<div class="field"><div class="label">症状 (symptoms)</div>
+<details class="entry-details">
+  <summary>詳細(ID・版・有効期間・利用状況・メタデータ)</summary>
+  {{with .Entry}}
+  <p class="muted">
+    <span class="badge">{{.ID}}</span>
+    · {{.Type}}
+    · <span class="badge badge-status-{{.Status}}">{{.Status}}</span>
+    · v{{.Version}}
+    · 作成 {{ltime .CreatedAt "dt"}} · 更新 {{ltime .UpdatedAt "dt"}}
+    · <a href="/entries/{{.ID}}/history{{if $.Token}}?token={{urlq $.Token}}{{end}}">変更履歴</a>
+  </p>
+  <div class="field">
+    <div class="label">Validity</div>
+    <div class="muted">
+      valid_from: {{ltime .ValidFrom "dt"}}
+      {{if .ValidTo}} · valid_to: {{ltime .ValidTo "dt"}}{{end}}
+      {{if .SupersededBy}} · superseded_by: <span class="badge">{{.SupersededBy}}</span>{{end}}
+      {{if .InvalidationReason}} · reason: {{.InvalidationReason}}{{end}}
+    </div>
+  </div>
+  {{if .Scope}}<div class="field"><div class="label">Scope</div><div class="body"><code>{{printf "%s" .Scope}}</code></div></div>{{end}}
+  {{if .Metadata}}<div class="field"><div class="label">Metadata</div><div class="body"><pre class="meta-json">{{printf "%s" .Metadata}}</pre></div></div>{{end}}
+  {{end}}
+
+  {{if .Signals}}
+  <h3>Usage signals</h3>
+  <table class="signals">
+    <tr><th>Total</th><th>Helpful</th><th>Partial</th><th>Not helpful</th><th>Misleading</th><th>Unknown</th><th>Score</th></tr>
+    <tr>
+      <td>{{.Signals.TotalUses}}</td>
+      <td>{{.Signals.HelpfulCount}}</td>
+      <td>{{.Signals.PartialCount}}</td>
+      <td>{{.Signals.NotHelpfulCount}}</td>
+      <td>{{.Signals.MisleadingCount}}</td>
+      <td>{{.Signals.UnknownCount}}</td>
+      <td>{{if .Signals.HelpfulnessScore}}{{printf "%.2f" (deref .Signals.HelpfulnessScore)}}{{else}}<span class="muted">—</span>{{end}}</td>
+    </tr>
+  </table>
+  {{end}}
+
+  {{if .Cases}}
+  <h3>Recent cases</h3>
+  <table>
+    <thead><tr><th>Case</th><th>Retrieved</th><th>Outcome</th><th>Result</th><th>Trigger</th></tr></thead>
+    <tbody>
+      {{range .Cases}}
+      <tr>
+        <td><span class="badge">{{trunc .CaseID 16}}</span></td>
+        <td class="muted">{{ltime .RetrievedAt "dt"}}</td>
+        <td>{{if .Outcome}}<span class="badge">{{.Outcome}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
+        <td>{{if .Result}}<span class="badge">{{.Result}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
+        <td class="muted">{{trunc .TriggerQuery 60}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{end}}
+
+  {{if .Relations}}
+  <h3>Relations</h3>
+  <table>
+    <thead><tr><th>Type</th><th>To</th><th>Confidence</th><th>Source</th></tr></thead>
+    <tbody>
+      {{range .Relations}}
+      <tr>
+        <td><span class="badge">{{.RelType}}</span></td>
+        <td><a href="/entries/{{.ToID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.ToID}}</a></td>
+        <td>{{printf "%.2f" .Confidence}}</td>
+        <td class="muted">{{.Source}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{end}}
+
+  {{if .Backlinks}}
+  <h3>Backlinks</h3>
+  <table>
+    <thead><tr><th>From</th><th>Type</th><th>Source</th></tr></thead>
+    <tbody>
+      {{range .Backlinks}}
+      <tr>
+        <td><a href="/entries/{{.FromID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.FromID}}</a></td>
+        <td><span class="badge">{{.RelType}}</span></td>
+        <td class="muted">{{.Source}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{end}}
+
+  {{if or .EntrySymptoms .EntryTriggers}}
+  <h3>症状 / トリガ(逆引き索引)</h3>
+  {{if .EntrySymptoms}}
   <div class="rev-chips">
     {{range .EntrySymptoms}}<a class="rev-chip" href="/lookup?q={{.}}&amp;mode=symptom{{if $.Token}}&amp;token={{$.Token}}{{end}}">{{.}}</a>{{end}}
   </div>
-</div>
-{{end}}
-{{if .EntryTriggers}}
-<div class="field"><div class="label">トリガ (triggers)</div>
+  {{end}}
+  {{if .EntryTriggers}}
   <div class="rev-chips">
     {{range .EntryTriggers}}<a class="rev-chip" href="/lookup?q={{.Phrase}}&amp;mode=trigger{{if .Domain}}&amp;domain={{.Domain}}{{end}}{{if $.Token}}&amp;token={{$.Token}}{{end}}">{{.Phrase}}{{if .Domain}} <span class="rev-domain">{{.Domain}}</span>{{end}}</a>{{end}}
   </div>
-</div>
-{{end}}
-{{end}}
+  {{end}}
+  {{end}}
+</details>
 {{end}}{{/* close isJournal else */}}
 
 {{/* Review/discussion comments — humans + agents (§23.21). Shown on every entry. */}}

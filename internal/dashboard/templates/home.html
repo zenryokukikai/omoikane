@@ -1,9 +1,21 @@
 {{define "content"}}
-{{/* Front page = "what should I look at today?", answered in one
-     screen (issue #21). Reading lanes first (journal, fresh entries),
-     finding lanes second (quick filters, categories), inventories
-     folded away. The old 11-link subnav moved to the header's ⚙ menu
-     (issue #22). */}}
+{{/* Front page (UX pass 2026-11): the two things a person comes to do —
+     find and ask — first, then what is new to read. Librarian work
+     records are excluded from 新着 (home.go). Categories and projects
+     stay, folded. */}}
+
+<section class="home-hero">
+  <form method="get" action="/search" class="search-hero">
+    <input type="search" name="q" placeholder="キーワードで探す(例: docker GPU、マスク 生成)" aria-label="検索">
+    {{if .Token}}<input type="hidden" name="token" value="{{.Token}}">{{end}}
+    <button type="submit">探す</button>
+  </form>
+  <form method="get" action="/talk" class="ask-hero">
+    <input type="text" name="q" placeholder="{{.AskName}}に質問する(例: 先週の音声まわりの動きをまとめて)" aria-label="質問">
+    {{if .Token}}<input type="hidden" name="token" value="{{.Token}}">{{end}}
+    <button type="submit">💬 聞く</button>
+  </form>
+</section>
 
 {{if .LatestJournal}}
 <section class="home-journal">
@@ -11,55 +23,60 @@
     <span class="home-journal-icon">📖</span>
     <div>
       <a class="home-journal-title" href="/entries/{{.LatestJournal.ID}}{{if .Token}}?token={{urlq .Token}}{{end}}">{{journalDate .LatestJournal}} のできごと</a>
-      <div class="muted home-journal-sub">📝 {{journalPosted .LatestJournal}} に作成</div>
+      <div class="muted home-journal-sub">{{journalPosted .LatestJournal}} に作成</div>
     </div>
   </div>
   <p class="home-journal-teaser">{{.JournalTeaser}}</p>
   <a class="home-more" href="/entries/{{.LatestJournal.ID}}{{if .Token}}?token={{urlq .Token}}{{end}}">続きを読む →</a>
-  <a class="home-more muted" href="/journal{{if .Token}}?token={{urlq .Token}}{{end}}">過去のジャーナル</a>
+  <a class="home-more muted" href="/journal{{if .Token}}?token={{urlq .Token}}{{end}}">過去の日誌</a>
 </section>
 {{end}}
 
 <section>
-  <h2 class="home-h">🆕 新着 <a class="home-more" href="/entries{{if .Token}}?token={{urlq .Token}}{{end}}">すべて見る →</a></h2>
+  <h2 class="home-h">新しい知見 <a class="home-more" href="/entries{{if .Token}}?token={{urlq .Token}}{{end}}">もっと見る →</a></h2>
   {{if .Entries}}
-  <ul class="home-fresh">
+  <ul class="result-list">
     {{range .Entries}}
-    <li>
-      <a class="home-fresh-title" href="/entries/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Title}}</a>
-      <span class="home-fresh-meta muted"><span class="badge">{{.Type}}</span> {{ltime .UpdatedAt "md"}}</span>
+    <li class="result">
+      <div class="result-head">
+        <span class="result-kind">{{entryTypeLabel . $.Lang}}</span>
+        <a class="result-title" href="/entries/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Title}}</a>
+      </div>
+      <div class="result-meta muted">{{.ProjectID}} · {{ltime .UpdatedAt "md"}}</div>
     </li>
     {{end}}
   </ul>
   {{else}}
-  <div class="empty">No entries yet.</div>
+  <div class="empty">まだ知見がありません。</div>
   {{end}}
-  <p class="entries-quick-filter">
-    <a href="/entries?type=trap{{if .Token}}&amp;token={{urlq .Token}}{{end}}">⚠️ Traps</a>
-    · <a href="/entries?type=lesson{{if .Token}}&amp;token={{urlq .Token}}{{end}}">💡 Lessons</a>
-    · <a href="/entries?type=decision{{if .Token}}&amp;token={{urlq .Token}}{{end}}">📋 Decisions</a>
-    · <a href="/entries?type=external_finding{{if .Token}}&amp;token={{urlq .Token}}{{end}}">🛰️ External</a>
-    · <a href="/entries?status=DRAFT{{if .Token}}&amp;token={{urlq .Token}}{{end}}">📝 Drafts</a>
+  {{if .HomeFindings}}
+  <h2 class="home-h">外部の話題 <a class="home-more" href="/entries?type=external_finding{{if .Token}}&amp;token={{urlq .Token}}{{end}}">もっと見る →</a></h2>
+  <ul class="result-list">
+    {{range .HomeFindings}}
+    <li class="result">
+      <div class="result-head"><a class="result-title" href="/entries/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Title}}</a></div>
+      <div class="result-meta muted">{{ltime .UpdatedAt "md"}}</div>
+    </li>
+    {{end}}
+  </ul>
+  {{end}}
+  <p class="home-kinds">
+    {{range $t := searchTypes}}<a href="/entries?type={{$t}}{{if $.Token}}&amp;token={{urlq $.Token}}{{end}}">{{typeLabel $t $.Lang}}</a>{{end}}
   </p>
 </section>
 
 <details class="home-fold">
-  <summary>🔎 カテゴリ — 扱っている問題類型{{if .UseCaseList}}({{len .UseCaseList}}){{end}}</summary>
+  <summary>🔎 困りごとの種類から探す{{if .UseCaseList}}({{len .UseCaseList}}){{end}}</summary>
   <p class="muted home-fold-note"><a href="/lookup{{if .Token}}?token={{urlq .Token}}{{end}}">逆引きページで全部見る →</a></p>
   {{if .UseCaseList}}
   <ul class="uc-list">
     {{range .UseCaseList}}
     <li class="uc-row">
       <div class="uc-row-head">
-        {{if .Domain}}<span class="badge">{{.Domain}}</span>{{end}}
         <a class="uc-name" href="{{navURL (print "/use_cases/" .Slug) $.Token $.Lang}}">
           {{if eq $.Lang "en"}}{{.NameEN}}{{else}}{{.NameJA}}{{end}}
         </a>
-        <span class="uc-altname muted">
-          {{if eq $.Lang "en"}}{{.NameJA}}{{else}}{{.NameEN}}{{end}}
-        </span>
-        {{if gt .ChildCount 0}}<span class="uc-count muted">📁 {{.ChildCount}} sub</span>{{end}}
-        <span class="uc-count muted">📄 {{.DescendantEntryCount}} entries</span>
+        <span class="uc-count muted">{{.DescendantEntryCount}} 件</span>
       </div>
       {{$desc := .DescriptionJA}}{{if eq $.Lang "en"}}{{$desc = .DescriptionEN}}{{end}}
       {{if $desc}}<div class="uc-desc">{{$desc}}</div>{{end}}
@@ -67,28 +84,20 @@
     {{end}}
   </ul>
   {{else}}
-  <div class="empty">カテゴリがまだありません(indexer が走るのを待ち中)。</div>
+  <div class="empty">まだ分類がありません。</div>
   {{end}}
 </details>
 
 <details class="home-fold">
-  <summary>📁 Projects{{if .Projects}}({{len .Projects}}){{end}}</summary>
+  <summary>📁 プロジェクト{{if .Projects}}({{len .Projects}}){{end}}</summary>
   {{if .Projects}}
-  <table>
-    <thead><tr><th>ID</th><th>Name</th><th>Description</th><th>Created</th></tr></thead>
-    <tbody>
-      {{range .Projects}}
-      <tr>
-        <td><span class="badge">{{.ID}}</span></td>
-        <td><a href="/projects/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Name}}</a></td>
-        <td class="muted">{{.Description}}</td>
-        <td class="muted">{{ltime .CreatedAt "date"}}</td>
-      </tr>
-      {{end}}
-    </tbody>
-  </table>
+  <ul class="home-projects">
+    {{range .Projects}}
+    <li><a href="/projects/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Name}}</a>{{if .Description}} <span class="muted">— {{.Description}}</span>{{end}}</li>
+    {{end}}
+  </ul>
   {{else}}
-  <div class="empty">No projects yet. Create one with <code>kb projects create --id … --name …</code>.</div>
+  <div class="empty">プロジェクトはまだありません。</div>
   {{end}}
 </details>
 {{end}}

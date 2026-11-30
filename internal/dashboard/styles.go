@@ -18,4 +18,5 @@ var stylesheet = stylesBase +
 	stylesOps +
 	stylesEntryLists +
 	stylesHome +
-	stylesTalk
+	stylesTalk +
+	stylesHuman

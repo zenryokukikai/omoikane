@@ -39,26 +39,7 @@ const stylesOps = `/* ---- header ⚙ ops menu (issue #22) — pure CSS dropdown
 `
 
 // stylesEntryLists: entry row lists, form width fixes, /directives.
-const stylesEntryLists = `/* ---- entry row lists (/entries, /search — issue #19) ---- */
-.entry-rows { list-style: none; padding: 0; margin: 0.4rem 0; }
-.entry-row {
-  padding: 0.55rem 0.3rem; border-bottom: 1px solid var(--border);
-}
-.entry-row:last-child { border-bottom: none; }
-.entry-row-main { display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
-.entry-row-title { font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
-.entry-row-meta { margin-top: 0.15rem; font-size: 0.78rem; overflow-wrap: anywhere; }
-/* Search-hit excerpt (issue #138): the matched span is wrapped in <mark>
-   so a reader can judge relevance without opening the entry. */
-.entry-row-snippet {
-  margin-top: 0.2rem; font-size: 0.85rem; line-height: 1.5;
-  color: var(--muted); overflow-wrap: anywhere;
-}
-.entry-row-snippet mark {
-  background: var(--hover); color: var(--fg);
-  padding: 0 0.1em; border-radius: 2px;
-}
-
+const stylesEntryLists = `/* Entry row lists moved to stylesHuman (.result-list, UX pass 2026-11). */
 /* Forms never force a min-width (issue #19: /agents invite form was
    406px wide at a 375px viewport). max-width alone cannot beat an
    intrinsically-sized ancestor chain — a <select> whose longest
@@ -160,14 +141,6 @@ const stylesHome = `/* ---- home front page (issue #21) ---- */
 .home-journal-teaser { margin: 0.6rem 0 0.4rem; color: var(--fg); font-size: 0.92rem; line-height: 1.6; }
 .home-more { font-size: 0.85rem; margin-right: 0.9rem; }
 .home-h { display: flex; align-items: baseline; gap: 0.8rem; }
-.home-fresh { list-style: none; padding: 0; margin: 0.3rem 0 0.5rem; }
-.home-fresh li {
-  display: flex; align-items: baseline; gap: 0.6rem; padding: 0.35rem 0.2rem;
-  border-bottom: 1px solid var(--border);
-}
-.home-fresh li:last-child { border-bottom: none; }
-.home-fresh-title { flex: 1; min-width: 0; text-decoration: none; overflow-wrap: anywhere; }
-.home-fresh-meta { flex-shrink: 0; font-size: 0.75rem; display: inline-flex; gap: 0.4rem; align-items: center; }
 .home-fold { margin: 1rem 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .home-fold > summary {
   cursor: pointer; padding: 0.6rem 0.9rem; font-weight: 600; user-select: none;
@@ -176,8 +149,5 @@ const stylesHome = `/* ---- home front page (issue #21) ---- */
 .home-fold > *:not(summary) { margin-left: 0.9rem; margin-right: 0.9rem; }
 .home-fold > table { margin-bottom: 0.9rem; width: calc(100% - 1.8rem); }
 .home-fold-note { margin-top: 0.6rem; }
-@media (max-width: 720px) {
-  .home-fresh li { flex-direction: column; gap: 0.15rem; }
-}
 
 `

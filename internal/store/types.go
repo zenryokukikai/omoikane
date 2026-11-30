@@ -153,8 +153,14 @@ type EntryPatch struct {
 
 // EntryFilter narrows list/search queries.
 type EntryFilter struct {
-	ProjectID         string
-	Type              string
+	ProjectID string
+	Type      string
+	// ExcludeTypes drops entries of these types (AND NOT IN). Used by
+	// the human-facing screens to keep librarian work records
+	// (librarian_meta) out of default search/listing; empty = no
+	// exclusion. Applied identically by list and search
+	// (typeConds — one definition).
+	ExcludeTypes      []string
 	Status            string
 	Tag               string
 	Query             string

@@ -28,9 +28,14 @@ fi
 echo $$ > "$LOCK/pid"
 trap 'rm -rf "$LOCK" 2>/dev/null || true' EXIT
 
+# The SKILL's steps call $KB_URL/$KB_TOKEN directly. Export them before
+# pi starts — without this a session can end "successfully" (rc=0)
+# having done nothing, because the model just reports the vars missing.
+source .agents/skills/omoikane-indexer/scripts/load_env.sh
+
 echo "=== $(ts) indexer START ==="
 # pi reads its model creds from ~/.pi/agent/auth.json (HOME-based);
-# omoikane creds come from .agents/.local/kb-agent.json (NOT via env).
+# omoikane creds come from .agents/.local/kb-agent.json via load_env.sh above.
 pi --print --skill .agents/skills/omoikane-indexer --no-context-files \
    "Indexer session: take up to 20 substantive entries from next_work.sh whose reverse index is missing/stale; for each, read the body and write grounded bilingual symptoms + (phrase,domain) triggers via post_index.sh; end with the summary line."
 rc=$?

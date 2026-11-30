@@ -34,6 +34,32 @@ Each `<role>/` is self-contained:
 └── launchd.plist.example    # a macOS LaunchAgent (cron/systemd: ignore, schedule the wrapper)
 ```
 
+## Watching them (agent-health.py.example)
+
+A scheduled LLM run can "succeed" (rc=0) while doing nothing: the model
+was rejected, `KB_URL` was missing, or it simply declined. Nothing
+fails loudly, so a quiet day and a dead fleet look the same.
+`agent-health.py.example` reads each role's log every 30 minutes and
+posts to Slack when a role:
+
+- ended without its summary line (a count — `session done — …`,
+  `End of session — examined N=…`) or a "no work" line
+  (`backlog drained`, `caught up`, …) — even with rc=0;
+- has not started within its expected interval (cron/host stopped);
+- (chronicler) fell back to its template prose.
+
+Optionally it also watches docker containers
+(`AGENT_HEALTH_CONTAINERS=a,b,c`). Alerts fire on state change and
+re-fire every 12h while still failing; recoveries are posted too.
+
+```
+AGENT_HEALTH_WORKSPACES=<WORKSPACES_ROOT>   # dir holding <role>/ workspaces
+AGENT_HEALTH_LOGS=<LOG_DIR>                 # where the wrappers append omoikane-<role>.log
+AGENT_HEALTH_WEBHOOK_FILE=<path to slack-webhook.json>
+AGENT_HEALTH_HOST=<label shown in alerts>
+*/30 * * * * python3 <path>/agent-health.py --dry-run   # drop --dry-run when happy
+```
+
 ## Set up one librarian (≈5 steps)
 
 1. **Copy** a role folder to a workspace dir of your own, into the

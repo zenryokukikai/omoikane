@@ -28,9 +28,14 @@ fi
 echo $$ > "$LOCK/pid"
 trap 'rm -rf "$LOCK" 2>/dev/null || true' EXIT
 
+# The SKILL's steps call $KB_URL/$KB_TOKEN directly. Export them before
+# pi starts — without this a session can end "successfully" (rc=0)
+# having done nothing, because the model just reports the vars missing.
+source .agents/skills/omoikane-scout/scripts/load_env.sh
+
 echo "=== $(ts) scout START ==="
 # pi reads its model creds from ~/.pi/agent/auth.json (HOME-based);
-# omoikane creds come from .agents/.local/kb-agent.json (NOT via env).
+# omoikane creds come from .agents/.local/kb-agent.json via load_env.sh above.
 pi --print --skill .agents/skills/omoikane-scout --no-context-files \
    "Scout run: fetch all allow-listed sources, judge novelty/value, post only high-value (cap 5) as DRAFT external_finding, mark rest seen, then summary line."
 rc=$?

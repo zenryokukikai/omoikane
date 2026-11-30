@@ -28,9 +28,14 @@ fi
 echo $$ > "$LOCK/pid"
 trap 'rm -rf "$LOCK" 2>/dev/null || true' EXIT
 
+# The SKILL's steps call $KB_URL/$KB_TOKEN directly. Export them before
+# pi starts — without this a session can end "successfully" (rc=0)
+# having done nothing, because the model just reports the vars missing.
+source .agents/skills/omoikane-synthesizer/scripts/load_env.sh
+
 echo "=== $(ts) synthesizer START ==="
 # pi reads its model creds from ~/.pi/agent/auth.json (HOME-based);
-# omoikane creds come from .agents/.local/kb-agent.json (NOT via env).
+# omoikane creds come from .agents/.local/kb-agent.json via load_env.sh above.
 pi --print --skill .agents/skills/omoikane-synthesizer --no-context-files \
    "Synthesizer session. Find UseCases with descendant_entry_count >= 3 (GET \$KB_URL/v1/use_cases?limit=200). For each, skip if GET /v1/use_cases/<slug>/synthesis already returns 200 (synthesis exists) unless members clearly changed. Pick up to 5 unsynthesised categories. For each: read its member entries (GET /v1/use_cases/<slug> then each entry's /summary, falling back to body; pull GET /v1/projects/<id> overview to decode domain terms). Decide if the members share a real mechanism/root-cause/principle. If yes, write ONE project-agnostic synthesis (bold one-sentence principle + 2-4 sentences, bilingual 英日, ending '(Seen across: <short cites>)') and POST it as a librarian_meta DRAFT with metadata.kind=use_case_synthesis and metadata.use_case_id=<the U-id>. If the category is a loose bucket with no shared thread, DECLINE (no_action) — do not manufacture a generality, and do not just list the entries. End with: 'session done — synthesised N categories, declined D'."
 rc=$?

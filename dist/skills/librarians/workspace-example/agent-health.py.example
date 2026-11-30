@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""omoikane librarian health monitor (example — run from cron every 30 min).
+
+Copy next to your librarian workspaces and adjust the env vars below.
+Nothing here is deployment-specific: paths, the webhook and the service
+list all come from the environment.
+
+Why: from 2026-10-15 every librarian failed for a month while cron logged
+rc=0 and chronicler kept posting deterministic fallback prose — nothing
+told a human. This monitor reads each agent's log and alerts Slack when an
+agent is failing or silent, so "quiet" can no longer hide "broken".
+
+Per agent it judges the LATEST completed run (START .. END/next START):
+  - FAIL   : the run has no success marker (e.g. model rejected, missing
+             creds, pi crash) or the END line carries rc != 0.
+  - STALE  : no START within max_gap (cron itself stopped / host issue).
+  - DEGRADED (chronicler only): the run fell back to deterministic prose
+             ("pi exit", "narrative failed/unusable").
+Alerts fire on state CHANGE (ok->bad, bad->ok recovery) and re-fire every
+REMIND_H hours while still bad, so a persisting outage is not one message
+lost in a channel.  State lives in ~/.local/state/omoikane-agent-health.json.
+
+Webhook: $AGENT_HEALTH_WEBHOOK_FILE (default scout's slack-webhook.json,
+the shared ops channel scout and chronicler already post to). Secrets are
+never printed. --dry-run prints the verdicts and sends nothing.
+"""
+import json, os, re, subprocess, sys, time, urllib.request
+from datetime import datetime, timedelta, timezone
+
+HOME = os.path.expanduser("~")
+LOGS = os.environ.get("AGENT_HEALTH_LOGS", os.path.join(HOME, "logs"))
+AGENTS_DIR = os.environ.get("AGENT_HEALTH_WORKSPACES", os.path.join(HOME, "omoikane-agents"))
+STATE = os.path.join(HOME, ".local", "state", "omoikane-agent-health.json")
+HOST_LABEL = os.environ.get("AGENT_HEALTH_HOST", os.uname().nodename)
+WEBHOOK_FILE = os.environ.get(
+    "AGENT_HEALTH_WEBHOOK_FILE",
+    os.path.join(AGENTS_DIR, "scout", ".agents", ".local", "slack-webhook.json"))
+REMIND_H = 12
+
+# Summary line of a finished session. The LLM words it loosely
+# ("session done - examined N=...", "End of session - examined N=...",
+# "End of session. Examined **N=15**..."), so accept any line that
+# reports a count. A refusal ("I couldn't complete ...") has none.
+SESSION_DONE = (r"(?i)(session done|end of session).*(examined|covered|processed|synthesi[sz]ed)|^session done"
+                # "no work this tick" is a normal outcome, not a failure
+                r"|(?<!not )backlog (is )?drained|caught up|returned no entries|nothing to (index|do|process)")
+
+# name: (log file, success regex, max gap between STARTs)
+AGENTS = {
+    "cataloger":   ("omoikane-cataloger.log",   SESSION_DONE, timedelta(hours=2)),
+    "detective":   ("omoikane-detective.log",   SESSION_DONE, timedelta(hours=3)),
+    "curator":     ("omoikane-curator.log",     SESSION_DONE, timedelta(hours=3)),
+    "indexer":     ("omoikane-indexer.log",     SESSION_DONE, timedelta(hours=5)),
+    "synthesizer": ("omoikane-synthesizer.log", SESSION_DONE, timedelta(hours=13)),
+    "scout":       ("omoikane-scout.log",       r"(?i)^scout run done", timedelta(hours=7)),
+    "summarizer":  ("omoikane-summarizer.log",  r"(?i)^journal posted|already exists", timedelta(hours=26)),
+    "chronicler":  ("omoikane-chronicler.log",  r"^\[chronicler\] posted ", timedelta(hours=26)),
+}
+DEGRADED_RE = re.compile(r"pi exit \d|narrative failed|narrative unusable")
+START_RE = re.compile(r"^=== (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d) .*START ===")
+END_RE = re.compile(r"^=== (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d) .*END \((?:pi )?rc=(\d+)\) ===")
+# a run still in progress is not judged until this old
+RUN_GRACE = timedelta(minutes=40)
+
+
+def tail_lines(path, max_bytes=400_000):
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        size = f.tell()
+        f.seek(max(0, size - max_bytes))
+        return f.read().decode("utf-8", "replace").splitlines()
+
+
+def judge(name, logfile, ok_re, max_gap, now):
+    path = os.path.join(LOGS, logfile)
+    if not os.path.exists(path):
+        return "FAIL", f"log not found: {path}"
+    lines = tail_lines(path)
+    starts = [i for i, l in enumerate(lines) if START_RE.match(l) and "monthly" not in l]
+    if not starts:
+        return "FAIL", "no START line in log tail"
+    last_start_ts = datetime.fromisoformat(START_RE.match(lines[starts[-1]]).group(1))
+    if now - last_start_ts > max_gap:
+        return "STALE", f"last run started {last_start_ts:%m-%d %H:%M} (> {max_gap} ago)"
+    # pick the latest run that is complete (has END) or old enough to judge
+    for idx in reversed(range(len(starts))):
+        s = starts[idx]
+        e = starts[idx + 1] if idx + 1 < len(starts) else len(lines)
+        block = lines[s:e]
+        ts = datetime.fromisoformat(START_RE.match(lines[s]).group(1))
+        has_end = any(END_RE.match(l) for l in block)
+        if not has_end and now - ts < RUN_GRACE and idx > 0:
+            continue  # in progress; judge the previous run instead
+        break
+    when = f"{ts:%m-%d %H:%M}"
+    if any("[skip]" in l for l in block) and len(block) <= 2:
+        return "OK", f"{when} skipped (previous run still active)"
+    rc = next((int(m.group(2)) for l in block if (m := END_RE.match(l))), None)
+    ok = any(re.search(ok_re, l) for l in block)
+    if rc not in (None, 0) or not ok:
+        reason = next((l.strip() for l in block[1:] if l.strip() and not l.startswith("===")), "(no output)")
+        if not has_end:
+            reason = "no END line (killed or hung?) — " + reason
+        return "FAIL", f"{when} rc={rc} — {reason[:240]}"
+    if name == "chronicler":
+        bad = [l for l in block if DEGRADED_RE.search(l)]
+        if bad:
+            return "DEGRADED", f"{when} {len(bad)} narrative(s) fell back to template — {bad[0].strip()[:200]}"
+    return "OK", when
+
+
+# Long-running services (docker). A container that is not running /
+# not healthy, or a gate that keeps failing to connect, is a failure.
+# The 2026-11-07 opencrab stop went unnoticed for 9 days.
+# Comma-separated docker container names to watch (empty = none).
+SERVICES = [s for s in os.environ.get("AGENT_HEALTH_CONTAINERS", "").split(",") if s]
+GATE_FAIL_RE = re.compile(r"gate connection ended; reconnecting|hello refused|refusing to start")
+
+
+def judge_service(name, now):
+    try:
+        out = subprocess.run(
+            ["docker", "inspect", "-f", "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}", name],
+            capture_output=True, text=True, timeout=20)
+    except Exception as e:  # noqa: BLE001
+        return "FAIL", f"docker inspect failed: {type(e).__name__}"
+    if out.returncode != 0:
+        return "FAIL", "container not found"
+    status, _, health = out.stdout.strip().partition("|")
+    if status != "running":
+        return "FAIL", f"container {status}"
+    if health and health != "healthy":
+        return "FAIL", f"health={health}"
+    if name == "omoikane-gate":
+        logs = subprocess.run(["docker", "logs", "--since", "35m", name],
+                              capture_output=True, text=True, timeout=20)
+        lines = (logs.stdout + logs.stderr).splitlines()
+        bad = [l for l in lines if GATE_FAIL_RE.search(l)]
+        connected = any("gate instance connected" in l for l in lines)
+        if len(bad) >= 3 and not connected:
+            return "FAIL", f"{len(bad)} connect failures in 35m — {bad[-1][-200:]}"
+    return "OK", "running"
+
+
+def send(text):
+    try:
+        url = json.load(open(WEBHOOK_FILE))["webhook_url"]
+    except Exception as e:  # noqa: BLE001
+        print(f"[health] webhook unavailable ({type(e).__name__}); alert NOT sent:\n{text}", file=sys.stderr)
+        return False
+    req = urllib.request.Request(url, data=json.dumps({"text": text, "username": "omoikane-health"}).encode(),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return 200 <= r.status < 300
+    except Exception as e:  # noqa: BLE001
+        print(f"[health] slack post failed: {type(e).__name__}", file=sys.stderr)
+        return False
+
+
+def main():
+    dry = "--dry-run" in sys.argv
+    now = datetime.now()
+    try:
+        state = json.load(open(STATE))
+    except Exception:  # noqa: BLE001
+        state = {}
+    alerts, recoveries = [], []
+    checks = [(n, (lambda n=n, a=a: judge(n, a[0], a[1], a[2], now))) for n, a in AGENTS.items()]
+    checks += [("svc:" + n, (lambda n=n: judge_service(n, now))) for n in SERVICES]
+    for name, run in checks:
+        status, detail = run()
+        prev = state.get(name, {})
+        print(f"[health] {name:12s} {status:8s} {detail}")
+        if status == "OK":
+            if prev.get("status", "OK") != "OK":
+                recoveries.append(f"• *{name}* recovered ({detail})")
+            state[name] = {"status": "OK"}
+            continue
+        last_alert = prev.get("alerted_at", 0)
+        changed = prev.get("status") != status
+        if changed or time.time() - last_alert > REMIND_H * 3600:
+            alerts.append(f"• *{name}* {status}: {detail}" + ("" if changed else " (still failing)"))
+            state[name] = {"status": status, "alerted_at": time.time(), "since": prev.get("since") if not changed else now.isoformat(timespec="minutes")}
+        else:
+            state[name] = prev
+    if alerts or recoveries:
+        text = "\n".join(
+            ([f"🚨 *omoikane エージェントの異常* ({HOST_LABEL})"] + alerts if alerts else [])
+            + (["✅ *復旧*"] + recoveries if recoveries else [])
+            + [f"_log: {LOGS}/omoikane-<agent>.log on {HOST_LABEL}_"])
+        if dry:
+            print("[dry-run] would send:\n" + text)
+        else:
+            sent = send(text)
+            print(f"[health] slack {'sent' if sent else 'FAILED'}")
+            if not sent:
+                return 1
+    if not dry:
+        os.makedirs(os.path.dirname(STATE), exist_ok=True)
+        json.dump(state, open(STATE, "w"), indent=1)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

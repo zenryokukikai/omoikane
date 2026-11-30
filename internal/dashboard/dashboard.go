@@ -108,6 +108,7 @@ func (h *Handler) Mount(r chi.Router) {
 		}
 		r.Get("/", h.home)
 		r.Get("/journal", h.journalList)
+		r.Get("/activity", h.activityPage)
 		r.Get("/projects/{id}", h.project)
 		r.Get("/entries", h.entriesList)
 		// Static /entries/new wins over the {id} wildcard in chi's trie.

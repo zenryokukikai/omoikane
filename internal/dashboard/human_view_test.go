@@ -105,3 +105,46 @@ func TestTalkPrefillFromQuery(t *testing.T) {
 		t.Fatalf("/talk?q= should prefill the compose box:\n%s", b)
 	}
 }
+
+// /activity lists the chronicler's repository summaries by kind, with
+// the narrative (動向) as the teaser rather than the metrics table.
+func TestActivityPage(t *testing.T) {
+	s := newDashStore(t)
+	ctx := context.Background()
+	_ = s.CreateProject(ctx, &store.Project{ID: "repo-activity", Name: "R"})
+	for _, e := range []struct{ Title, Kind string }{
+		{"org — 2026-11-30 overall", "org_daily"},
+		{"org/cloudpbx — 2026-11-30", "repo_daily"},
+		{"org/kaigi — 2026-11-30", "repo_daily"},
+		{"org — 2026-11 monthly", "org_monthly"},
+	} {
+		if _, err := s.CreateEntry(ctx, &store.Entry{ProjectID: "repo-activity", Type: "librarian_meta",
+			Title: e.Title, Status: "ACTIVE", Metadata: []byte(`{"kind":"` + e.Kind + `"}`),
+			Body: "# t\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n## 動向 / What happened\n\nwombat narrative\n\n## 主な PR\n"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h, _ := New(s, true)
+	r := chi.NewRouter()
+	h.Mount(r)
+	srv := httptest.NewServer(r)
+	defer srv.Close()
+
+	d := body(t, srv, "/activity")
+	if !strings.Contains(d, "org — 2026-11-30 overall") || strings.Contains(d, "org/cloudpbx") {
+		t.Fatalf("default view should list the overall dailies only:\n%s", d)
+	}
+	if !strings.Contains(d, "wombat narrative") || strings.Contains(d, "| a | b |") {
+		t.Fatal("teaser should be the narrative, not the metrics table")
+	}
+	repo := body(t, srv, "/activity?view=repo&q=cloudpbx")
+	if !strings.Contains(repo, "org/cloudpbx") || strings.Contains(repo, "org/kaigi") {
+		t.Fatalf("repo view should filter by name:\n%s", repo)
+	}
+	if !strings.Contains(body(t, srv, "/activity?view=monthly"), "org — 2026-11 monthly") {
+		t.Fatal("monthly view missing the monthly report")
+	}
+	if !strings.Contains(body(t, srv, "/"), `href="/activity`) {
+		t.Fatal("home/header should link to /activity")
+	}
+}

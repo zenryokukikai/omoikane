@@ -1,0 +1,36 @@
+{{define "content"}}
+{{/* Repository activity (chronicler): overall per day, per repository,
+     monthly. The reading lane for org_daily / repo_daily / org_monthly,
+     which the human default views hide as librarian records. */}}
+<h1>リポジトリの動き</h1>
+<p class="muted">zenryokukikai の各リポジトリの commit・PR・issue・CI を、毎晩まとめた記録です。</p>
+
+<nav class="search-types">
+  {{range activityTabs}}
+  <a href="/activity?view={{.Key}}{{if $.Token}}&amp;token={{urlq $.Token}}{{end}}" {{if eq $.ActivityTab .Key}}class="active" aria-current="page"{{end}}>{{.Label}}</a>
+  {{end}}
+</nav>
+
+{{if eq .ActivityTab "repo"}}
+<form method="get" action="/activity" class="search-hero">
+  <input type="hidden" name="view" value="repo">
+  <input type="search" name="q" value="{{.ActivityQuery}}" placeholder="リポジトリ名で絞り込む(例: cloudpbx)" aria-label="リポジトリ名">
+  {{if .Token}}<input type="hidden" name="token" value="{{.Token}}">{{end}}
+  <button type="submit">絞り込む</button>
+</form>
+{{end}}
+
+{{if .Entries}}
+<ul class="result-list">
+  {{range .Entries}}
+  <li class="result">
+    <div class="result-head"><a class="result-title" href="/entries/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Title}}</a></div>
+    <div class="result-snippet">{{activityTeaser .Body 160}}</div>
+  </li>
+  {{end}}
+</ul>
+{{template "pager" .Pagination}}
+{{else}}
+<div class="empty">まだ記録がありません。</div>
+{{end}}
+{{end}}

@@ -96,6 +96,8 @@ func newFromFS(s *store.Store, open bool, fsys fs.FS) (*Handler, error) {
 		"entryTypeLabel": entryTypeLabel,
 		"searchTypes":    searchTypes,
 		"relLabel":       relLabel,
+		"activityTabs":   activityTabList,
+		"activityTeaser": activityTeaser,
 		// appVersion lets layout.html's footer show the running version
 		// on every page without threading it through each handler's data.
 		"appVersion": version.String,
@@ -135,7 +137,7 @@ func newFromFS(s *store.Store, open bool, fsys fs.FS) (*Handler, error) {
 		},
 	}
 	pages := map[string]*template.Template{}
-	for _, name := range []string{"home", "journal", "project", "entry", "entry_history", "search",
+	for _, name := range []string{"home", "journal", "activity", "project", "entry", "entry_history", "search",
 		"review_queue", "clusters", "cluster", "situations", "situation",
 		"browse", "browse_node", "index", "lookup", "use_case", "entries", "entry_new",
 		"chat_threads", "chat_thread", "talk", "bookmarks", "directives", "login", "claim", "agents", "profile",

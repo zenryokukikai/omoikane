@@ -160,7 +160,11 @@ type EntryFilter struct {
 	// (librarian_meta) out of default search/listing; empty = no
 	// exclusion. Applied identically by list and search
 	// (typeConds — one definition).
-	ExcludeTypes      []string
+	ExcludeTypes []string
+	// MetaKind narrows to entries whose metadata.kind equals it (e.g.
+	// daily_journal, org_daily, repo_daily). Empty = no narrowing.
+	// List path only.
+	MetaKind          string
 	Status            string
 	Tag               string
 	Query             string

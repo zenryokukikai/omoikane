@@ -552,6 +552,10 @@ func buildListConditions(f EntryFilter) (conds []string, args []any, joinTag str
 			"NOT EXISTS (SELECT 1 FROM librarian_progress lp WHERE lp.entry_id = e.id AND lp.role = ?)")
 		args = append(args, f.NotProgressedByRole)
 	}
+	if f.MetaKind != "" {
+		conds = append(conds, "json_extract(e.metadata, '$.kind') = ?")
+		args = append(args, f.MetaKind)
+	}
 	dc, da := dateRangeCond(f, "e")
 	conds = append(conds, dc...)
 	args = append(args, da...)

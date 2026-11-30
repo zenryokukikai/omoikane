@@ -43,9 +43,14 @@ type pageCtx struct {
 	EntryBriefs map[string]store.EntryBrief
 	// TalkPrefill is the /talk?q= question prefilled into the compose box.
 	TalkPrefill string
+	// /activity: the active tab and the repository-name filter.
+	ActivityTab   string
+	ActivityQuery string
 	// HomeFindings: newest external findings (scout), listed apart from
 	// the knowledge lane so their volume does not bury it.
 	HomeFindings []*store.Entry
+	// HomeActivity: the latest org-wide repository summary (org_daily).
+	HomeActivity *store.Entry
 	// Search page state (human view): total hits, whether the AND query
 	// was widened to OR, the active type filter, whether librarian
 	// records are included (?all=1), and how many librarian records the

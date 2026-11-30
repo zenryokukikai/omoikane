@@ -373,6 +373,8 @@ func dashLeakRows() []dashLeakRow {
 			memberSees: true, queryEcho: true, memberWant: "secret title"},
 		{name: "project page", path: "/projects/{project}", outsiderStatus: 200, memberSees: true},
 		{name: "journal", path: "/journal", outsiderStatus: 200},
+		{name: "repository activity", path: "/activity", outsiderStatus: 200},
+		{name: "repository activity per-repo filter", path: "/activity?view=repo&q=" + dashLeakMarker, outsiderStatus: 200, queryEcho: true},
 		{name: "review queue", path: "/review-queue", outsiderStatus: 200, memberSees: true},
 		{name: "clusters list", path: "/clusters", outsiderStatus: 200, memberSees: true},
 		{name: "cluster page", path: "/clusters/{cluster}", outsiderStatus: 404, memberSees: true},

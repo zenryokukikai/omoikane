@@ -162,9 +162,8 @@ main:has(.talk-layout) { max-width: none; }
      sibling of <main>, so this reaches it from OUTSIDE main — the same
      :has() dependency already shipped as main:has(.talk-layout) above.
      Every other page, and desktop /talk (>720px), keep the full header. */
-  body:has(.talk-layout) header .nav-journal,
+  body:has(.talk-layout) header .nav-main,
   body:has(.talk-layout) header .header-search,
-  body:has(.talk-layout) header .header-invite-form,
   body:has(.talk-layout) header .header-user,
   body:has(.talk-layout) header > .muted,
   body:has(.talk-layout) header > .spacer { display: none; }

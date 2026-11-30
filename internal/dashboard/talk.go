@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -23,7 +24,10 @@ import (
 // value); the responder agent answers via the same chat API.
 func (h *Handler) talkPage(w http.ResponseWriter, r *http.Request) {
 	pc := h.renderCtx(r)
-	pc.Title = "omoikane — " + talkAgentName() + "に聞く"
+	pc.Title = "omoikane — " + pc.AskName() + "に聞く"
+	// ?q= prefills the question box (the "ask about this" links from
+	// home and search). Nothing is sent until the viewer presses send.
+	pc.TalkPrefill = strings.TrimSpace(r.URL.Query().Get("q"))
 	// The answering agent's own profile drives the header/bubble avatar,
 	// so a re-uploaded portrait shows up here without a code change.
 	// Matched by name (the chat author_role is "chronicler", but the
@@ -157,6 +161,33 @@ func (pc pageCtx) LibrarianIconURL(ul *store.UserLibrarian) string {
 		u += "&token=" + url.QueryEscape(pc.Token)
 	}
 	return u
+}
+
+// AskName is the name of the responder the viewer asks questions to:
+// the viewer's own librarian when they have one (its name is the
+// owner's choice, never code), else the deployment's default responder
+// (KB_TALK_AGENT_NAME). Every "ask" entry point uses this one source.
+func (pc pageCtx) AskName() string {
+	if pc.NavLibrarian != nil {
+		return pc.NavLibrarian.Name
+	}
+	return talkAgentName()
+}
+
+// AskURL links to /talk with q prefilled into the question box (the
+// viewer still presses send — nothing is posted on their behalf).
+func (pc pageCtx) AskURL(q string) string {
+	v := url.Values{}
+	if q != "" {
+		v.Set("q", q)
+	}
+	if pc.Token != "" {
+		v.Set("token", pc.Token)
+	}
+	if len(v) == 0 {
+		return "/talk"
+	}
+	return "/talk?" + v.Encode()
 }
 
 func (pc pageCtx) TalkRespondentName() string {

@@ -21,7 +21,15 @@ func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
 	}
 	const pageSize = 8 // front page shows a short "what's new" list; the full browser is /entries
 	page := pageParam(r)
-	entries, total, err := h.Store.ListEntries(ctx, store.EntryFilter{Limit: pageSize, Offset: (page - 1) * pageSize})
+	// Fresh knowledge for people: librarian work records excluded (they
+	// are most of the write volume — see human_view.go).
+	// Two lanes: knowledge people wrote (traps, lessons, …) and external
+	// findings — scout posts far more of the latter, which would
+	// otherwise fill the whole list.
+	entries, total, err := h.Store.ListEntries(ctx, store.EntryFilter{
+		ExcludeTypes: append(append([]string{}, librarianTypes...), "external_finding"),
+		Limit:        pageSize, Offset: (page - 1) * pageSize,
+	})
 	if err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
@@ -44,6 +52,9 @@ func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
+	}
+	if fs, _, fErr := h.Store.ListEntries(ctx, store.EntryFilter{Type: "external_finding", Limit: 5}); fErr == nil {
+		pc.HomeFindings = fs
 	}
 	pc.Projects = ps
 	pc.Entries = entries

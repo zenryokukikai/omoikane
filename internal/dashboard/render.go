@@ -90,6 +90,12 @@ func newFromFS(s *store.Store, open bool, fsys fs.FS) (*Handler, error) {
 		// date / dt / t / dts / md (see localizer for the exact formats).
 		"ltime":         ltime,
 		"talkAgentName": talkAgentName,
+		// typeLabel / entryTypeLabel: the human label of an entry type
+		// ("⚠️ 罠"), see human_view.go.
+		"typeLabel":      typeLabel,
+		"entryTypeLabel": entryTypeLabel,
+		"searchTypes":    searchTypes,
+		"relLabel":       relLabel,
 		// appVersion lets layout.html's footer show the running version
 		// on every page without threading it through each handler's data.
 		"appVersion": version.String,

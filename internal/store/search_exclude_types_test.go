@@ -1,0 +1,32 @@
+package store
+
+import (
+	"context"
+	"testing"
+)
+
+// ExcludeTypes is one filter for both list and search (typeConds): the
+// human screens use it to keep librarian work records out by default.
+func TestExcludeTypesListAndSearch(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	_ = s.CreateProject(ctx, &Project{ID: "p", Name: "P"})
+	trapID, _ := s.CreateEntry(ctx, &Entry{ProjectID: "p", Type: "trap",
+		Title: "zebracorn trap", Body: "zebracorn body", Status: "ACTIVE"})
+	_, _ = s.CreateEntry(ctx, &Entry{ProjectID: "p", Type: "librarian_meta",
+		Title: "zebracorn summary", Body: "zebracorn body", Status: "DRAFT"})
+	f := EntryFilter{ExcludeTypes: []string{"librarian_meta"}, Limit: 10}
+
+	list, total, err := s.ListEntries(ctx, f)
+	if err != nil || total != 1 || len(list) != 1 || list[0].ID != trapID {
+		t.Fatalf("list = %d/%v err=%v, want only the trap", total, list, err)
+	}
+	res, n, _, err := s.SearchFTS(ctx, "zebracorn", f)
+	if err != nil || n != 1 || len(res) != 1 || res[0].Entry.ID != trapID {
+		t.Fatalf("search = %d err=%v, want only the trap", n, err)
+	}
+	// No exclusion → both.
+	if _, n, _, _ := s.SearchFTS(ctx, "zebracorn", EntryFilter{Limit: 10}); n != 2 {
+		t.Fatalf("unfiltered search = %d, want 2", n)
+	}
+}

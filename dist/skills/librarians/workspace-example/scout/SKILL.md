@@ -49,7 +49,7 @@ Post an item ONLY if it clears a real bar:
 - **Novel**: a genuinely new method, result, tool, or finding — not an
   incremental rehash, not a listicle, not marketing, not a re-post of
   something already well known.
-- **Valuable to this team's work**: relevant to what the zenryokukikai
+- **Valuable to this team's work**: relevant to what the team
   engineers actually build (voice dialog / TTS / audio, voice clone,
   lipsync, diffusion / image, ML training, LLM tooling, infra, web) OR
   a broadly important IT development a practitioner should know.
@@ -118,7 +118,7 @@ they won't, they'll be marked seen, so genuinely pick the best 5).
 ### 3a. High-value item → post
 
 Write the body to a temp file, then post. **The entry is written in
-Japanese** — the readers are the zenryokukikai engineers. Keep the
+Japanese** — the readers are the team's engineers. Keep the
 original (usually English) title in ## 出典; technical terms may stay
 in English, the prose is Japanese.
 
@@ -149,7 +149,7 @@ cat > /tmp/scout_finding.md <<'BODY'
 明記する。決して捏造しない。>
 
 ## なぜ重要か
-<1–2文: zenryokukikai のどのプロジェクト・領域をどう動かし得るか。
+<1–2文: チームのどのプロジェクト・領域をどう動かし得るか。
 これが投稿の存在理由。omoikane(この KB 自体)への関連は理由になら
 ない。>
 BODY
@@ -198,7 +198,7 @@ Print: `scout run done — evaluated <N>, posted <P>, skipped <N-P>`. Exit.
 - ❌ Posting everything / most items (you are a filter, not a firehose).
 - ❌ Posting an item you can't write a concrete "why it matters" for.
 - ❌ Writing 「omoikane の〜に役立つ」 as the why — the audience is the
-  zenryokukikai engineers; omoikane is just where the note is filed.
+  team's engineers; omoikane is just where the note is filed.
 - ❌ Writing the entry in English (the readers are Japanese engineers).
 - ❌ Forgetting to mark skipped URLs seen (they'll waste next run).
 - ❌ Fetching full articles or arbitrary URLs beyond the allow-list.

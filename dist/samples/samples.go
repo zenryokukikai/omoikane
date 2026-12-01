@@ -7,7 +7,7 @@
 // URLs adds a second trust boundary, depends on the repo being public
 // at fetch time, and breaks for agents whose runtime restricts
 // outbound network to a single host. Same-origin fetch from
-// https://kb.zenryoku.work/samples/<name> avoids all of that.
+// https://kb.example.com/samples/<name> avoids all of that.
 //
 // The on-disk path under dist/samples/agent-helpers/ remains the
 // editable source — `go:embed` snapshots the files at build time.

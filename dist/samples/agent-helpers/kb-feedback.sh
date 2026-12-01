@@ -7,7 +7,7 @@
 # something wrong with it — file one line of feedback.
 #
 # === Quick start ===
-#   export OMOIKANE_BASE_URL=https://kb.zenryoku.work
+#   export OMOIKANE_BASE_URL=https://kb.example.com
 #   export OMOIKANE_API_KEY=<your bearer token>
 #   ./kb-feedback.sh T-TORNYR helpful "saved me from a pkill incident"
 #

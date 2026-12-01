@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- launchd LaunchAgent for the omoikane synthesizer librarian.
      Install: cp to ~/Library/LaunchAgents/, then
-       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/work.zenryoku.omoikane-synthesizer.plist -->
+       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.omoikane-synthesizer.plist -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>Label</key><string>work.zenryoku.omoikane-synthesizer</string>
+  <key>Label</key><string>com.example.omoikane-synthesizer</string>
   <key>ProgramArguments</key><array>
     <string>/bin/bash</string><string><absolute-path-to-this-workspace>/run-synthesizer-session.sh</string>
   </array>

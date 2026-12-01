@@ -7,7 +7,7 @@
 # you were planning, ABORT and re-plan.
 #
 # === Quick start ===
-#   export OMOIKANE_BASE_URL=https://kb.zenryoku.work
+#   export OMOIKANE_BASE_URL=https://kb.example.com
 #   export OMOIKANE_API_KEY=<your bearer token>
 #   ./kb-lookup-trigger.sh "kill llama-server with pkill"
 #
@@ -15,7 +15,7 @@
 #   T-TORNYR  score=4.2  title: pkill -f <pattern> は無関係プロセスを巻き込む
 #     prohibited: pkill -f <pattern> を確認なしに実行しない
 #     resolution: pgrep -fl で対象を確認してから kill <pid> で個別に
-#     https://kb.zenryoku.work/entries/T-TORNYR
+#     https://kb.example.com/entries/T-TORNYR
 #
 # Exit 0 if 0+ hits. Exit non-zero only on transport / auth error.
 #

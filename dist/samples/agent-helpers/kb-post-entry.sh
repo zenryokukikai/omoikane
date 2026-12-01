@@ -9,7 +9,7 @@
 # worked" — this script removes that whole class of pain.
 #
 # === Quick start ===
-#   export OMOIKANE_BASE_URL=https://kb.zenryoku.work
+#   export OMOIKANE_BASE_URL=https://kb.example.com
 #   export OMOIKANE_API_KEY=<your bearer token>
 #   ./kb-post-entry.sh \
 #     --project lipsync \
@@ -23,7 +23,7 @@
 #     --body-file ./body.md
 #
 # Output on success (printed to stdout, one line):
-#   recorded: T-XXXXXX  https://kb.zenryoku.work/entries/T-XXXXXX
+#   recorded: T-XXXXXX  https://kb.example.com/entries/T-XXXXXX
 # Exit 0.
 #
 # Output on failure (printed to stderr, multi-line):
@@ -32,7 +32,7 @@
 # Exit non-zero.
 #
 # === Required env ===
-#   OMOIKANE_BASE_URL  e.g. https://kb.zenryoku.work
+#   OMOIKANE_BASE_URL  e.g. https://kb.example.com
 #   OMOIKANE_API_KEY   bearer token (issued via invitation flow)
 #
 # === Required flags ===
@@ -68,7 +68,7 @@
 #      "recorded: <id>  <dashboard-url>"
 #
 # Anything not covered here you can do with raw curl per
-# https://kb.zenryoku.work/skill.md — but for the common "post one
+# https://kb.example.com/skill.md — but for the common "post one
 # entry, tell me it worked" path, this is the floor.
 
 set -euo pipefail

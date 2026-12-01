@@ -18,7 +18,7 @@
 # produces.
 #
 # Usage:
-#   export KB_URL=https://kb.zenryoku.work
+#   export KB_URL=https://kb.example.com
 #   export KB_TOKEN=<librarian-scoped token from invite redemption>
 #   export INSTANCE_ID=<your instance id, from /v1/librarian/instances>
 #   ./sample-cataloger-tick.sh
@@ -28,7 +28,7 @@
 
 set -euo pipefail
 
-: "${KB_URL:?KB_URL required (e.g. https://kb.zenryoku.work)}"
+: "${KB_URL:?KB_URL required (e.g. https://kb.example.com)}"
 : "${KB_TOKEN:?KB_TOKEN required (librarian-scoped Bearer token)}"
 : "${INSTANCE_ID:?INSTANCE_ID required (your registered librarian instance id)}"
 

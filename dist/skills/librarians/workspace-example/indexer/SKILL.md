@@ -8,7 +8,7 @@ description: |
   sanctioned direct write (derived, regenerable).
 license: MIT
 metadata:
-  homepage: https://kb.zenryoku.work
+  homepage: https://kb.example.com
   api_base: see .agents/.local/kb-agent.json (per-workspace)
   version: 0.2.0
 ---

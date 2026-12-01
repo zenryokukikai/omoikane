@@ -38,7 +38,7 @@ func TestDetectsPrivateKey(t *testing.T) {
 // time only broke legitimate use. These tests lock that non-behaviour so
 // PII detection can't quietly creep back in.
 func TestDoesNotFlagEmail(t *testing.T) {
-	f := ScanSecrets(Doc{Body: "contact alice@example.com for help, or k@zenryokukikai.com"})
+	f := ScanSecrets(Doc{Body: "contact alice@example.com for help, or bob@example.org"})
 	if len(f) != 0 {
 		t.Fatalf("email must not be flagged (PII is not policed), got %+v", f)
 	}
@@ -46,7 +46,7 @@ func TestDoesNotFlagEmail(t *testing.T) {
 
 func TestDoesNotFlagGitSSHRemote(t *testing.T) {
 	// The original false-positive: an SSH remote read as an "email".
-	f := ScanSecrets(Doc{Body: "clone with git@github.com:zenryokukikai/lipsync-engine.git"})
+	f := ScanSecrets(Doc{Body: "clone with git@github.com:example-org/some-repo.git"})
 	if len(f) != 0 {
 		t.Fatalf("git@host SSH remote must not be flagged, got %+v", f)
 	}

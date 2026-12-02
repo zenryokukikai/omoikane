@@ -31,6 +31,7 @@ type fakeGAPI struct {
 	mu      sync.Mutex
 	authz   []string // Authorization headers seen
 	parents []string // parents in created files
+	batch   string   // last Slides batchUpdate body
 }
 
 func (f *fakeGAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -55,6 +56,25 @@ func (f *fakeGAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.mu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]any{"id": "newdoc123", "name": "Report", "mimeType": "application/vnd.google-apps.document", "webViewLink": "https://docs.example/d/newdoc123"})
+	case r.URL.Path == "/drive/v3/files" && r.Method == http.MethodPost:
+		b, _ := io.ReadAll(r.Body)
+		f.mu.Lock()
+		if i := strings.Index(string(b), `"parents":["`); i >= 0 {
+			rest := string(b)[i+12:]
+			f.parents = append(f.parents, rest[:strings.Index(rest, `"`)])
+		} else {
+			f.parents = append(f.parents, "")
+		}
+		f.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": "deck12345", "name": "Deck", "mimeType": "application/vnd.google-apps.presentation", "webViewLink": "https://docs.example/p/deck12345"})
+	case r.URL.Path == "/v1/presentations/deck12345" && r.Method == http.MethodGet:
+		_ = json.NewEncoder(w).Encode(map[string]any{"slides": []map[string]any{{"objectId": "p"}}})
+	case r.URL.Path == "/v1/presentations/deck12345:batchUpdate":
+		b, _ := io.ReadAll(r.Body)
+		f.mu.Lock()
+		f.batch = string(b)
+		f.mu.Unlock()
+		_, _ = io.WriteString(w, "{}")
 	case strings.HasSuffix(r.URL.Path, "/messages") && r.Method == http.MethodGet:
 		_ = json.NewEncoder(w).Encode(map[string]any{"messages": []map[string]any{{"id": "msg123456"}}})
 	case strings.HasSuffix(r.URL.Path, "/messages/msg123456"):
@@ -175,5 +195,27 @@ func TestNoWriteSurfaceBeyondCreate(t *testing.T) {
 		if code != http.StatusNotFound && code != http.StatusMethodNotAllowed {
 			t.Errorf("%s: %d, want 404", p, code)
 		}
+	}
+}
+
+// Slides land in the owner's folder (request folder ignored), one
+// TITLE_AND_BODY slide per entry, and the starter slide is removed.
+func TestSlidesCreateUsesOwnersFolder(t *testing.T) {
+	base, alice, _, _, fg := wsServer(t)
+	code, m := wsPost(t, base+"/v1/me/workspace/slides/create", alice,
+		`{"title":"Deck","folder_id":"attackerFolder","slides":[{"title":"A","body":["x","y"]},{"title":"B","body":["z"]}]}`)
+	if code != http.StatusCreated || m["folder_id"] != "aliceFolder01" {
+		t.Fatalf("create: %d %v", code, m)
+	}
+	if fg.parents[len(fg.parents)-1] != "aliceFolder01" {
+		t.Fatalf("created under %q", fg.parents[len(fg.parents)-1])
+	}
+	for _, want := range []string{`"omk_slide_000"`, `"omk_slide_001"`, `"TITLE_AND_BODY"`, `"x\ny"`, `"deleteObject":{"objectId":"p"}`} {
+		if !strings.Contains(fg.batch, want) {
+			t.Errorf("batchUpdate missing %s:\n%s", want, fg.batch)
+		}
+	}
+	if code, _ := wsPost(t, base+"/v1/me/workspace/slides/create", alice, `{"title":"x","slides":[]}`); code != http.StatusBadRequest {
+		t.Fatalf("empty deck: %d", code)
 	}
 }

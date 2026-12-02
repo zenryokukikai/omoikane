@@ -32,6 +32,7 @@
       <a href="/bookmarks{{if .Token}}?token={{urlq .Token}}{{end}}">🔖 ブックマーク</a>
       <a href="/entries?space=p-{{.Me.ID}}{{if .Token}}&amp;token={{urlq .Token}}{{end}}">🔒 個人スペース</a>
       {{if .LibrarianEnabled}}<a href="/my/librarian{{if .Token}}?token={{urlq .Token}}{{end}}">🤖 個人司書の設定</a>{{end}}
+      {{if .ConnectionsEnabled}}<a href="/my/connections{{if .Token}}?token={{urlq .Token}}{{end}}">🔗 外部サービスとの接続</a>{{end}}
       <a href="{{navURL "" .Token (langSwitch .Lang)}}">{{if eq .Lang "en"}}🌐 日本語{{else}}🌐 English{{end}}</a>
       <hr>
       {{end}}

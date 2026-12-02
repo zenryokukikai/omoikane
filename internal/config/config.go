@@ -85,6 +85,13 @@ type Config struct {
 	// for presigning /v1/attachments/{id}/content; empty disables the
 	// feature (issuance errors, signatures never grant). Never logged.
 	URLSigningKey string // KB_URL_SIGNING_KEY (empty = signed URLs disabled)
+
+	// Per-user external account connections (issue #166). All three
+	// must be set for the feature to turn on: the OAuth client the
+	// owner grants access to, and the key that seals stored tokens.
+	GoogleWorkspaceClientID     string // KB_GOOGLE_WORKSPACE_CLIENT_ID
+	GoogleWorkspaceClientSecret string // KB_GOOGLE_WORKSPACE_CLIENT_SECRET
+	ConnectionKey               string // KB_CONNECTION_KEY (base64, 32 bytes)
 }
 
 // Load reads configuration from environment variables (see design.md §10 /
@@ -181,6 +188,9 @@ func Load() (*Config, error) {
 	c.GateTalkRESTForce = strings.TrimSpace(os.Getenv("GATE_TALK_REST_FORCE")) != ""
 
 	c.URLSigningKey = strings.TrimSpace(os.Getenv("KB_URL_SIGNING_KEY"))
+	c.GoogleWorkspaceClientID = strings.TrimSpace(os.Getenv("KB_GOOGLE_WORKSPACE_CLIENT_ID"))
+	c.GoogleWorkspaceClientSecret = strings.TrimSpace(os.Getenv("KB_GOOGLE_WORKSPACE_CLIENT_SECRET"))
+	c.ConnectionKey = strings.TrimSpace(os.Getenv("KB_CONNECTION_KEY"))
 
 	return c, nil
 }

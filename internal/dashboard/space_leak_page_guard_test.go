@@ -66,6 +66,11 @@ var dashNotCovered = []dashLedgerEntry{
 	// twins — /my/librarian and /librarian-icon/{userID} — are matrix
 	// rows in space_leak_page_test.go) ----
 	{"POST", "/my/librarian", "operated agent is always the session user's own (user_id from auth ctx, agent id derived server-side); cross-user isolation pinned by TestMyLibrarianSaveTouchesOnlyOwnConfig"},
+	{"GET", "/my/connections", "own external connections only: user_id from auth ctx, renders the account label and folder setting, never entry content or token values (TestConnectGoogleFlow)"},
+	{"GET", "/my/connections/google/callback", "OAuth return: state cookie bound to the session user; stores only the session user's grant (TestConnectGoogleFlow)"},
+	{"POST", "/my/connections/google/connect", "starts the session user's own OAuth grant; same-origin POST only (TestConnectGoogleFlow)"},
+	{"POST", "/my/connections/google/disconnect", "revokes the session user's own grant; same-origin POST only"},
+	{"POST", "/my/connections/google/settings", "updates the session user's own folder setting; same-origin POST only"},
 	{"POST", "/chat/new", "opens a shared coordination thread from form title/intent only — no caller-supplied ids are resolved and the response is a redirect with no entry content (chat_test.go)"},
 }
 

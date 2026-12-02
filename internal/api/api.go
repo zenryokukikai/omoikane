@@ -310,6 +310,7 @@ func (h *Handler) Mount(r chi.Router) {
 			r.With(auth.RequireScope("read")).Post("/me/workspace/gmail/search", h.wsGmailSearch)
 			r.With(auth.RequireScope("read")).Post("/me/workspace/gmail/read", h.wsGmailRead)
 			r.With(auth.RequireScope("write")).Post("/me/workspace/docs/create", h.wsDocsCreate)
+			r.With(auth.RequireScope("write")).Post("/me/workspace/slides/create", h.wsSlidesCreate)
 			// Gateway-routed /talk threads of one gate instance, with their
 			// reconnect replay cursors (protocol 3: the gate catches up on
 			// connect), and the cursor advance after each dispatch.

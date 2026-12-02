@@ -30,8 +30,9 @@ type Workspace struct {
 	HC     *http.Client
 
 	// API bases, overridable for tests.
-	DriveBase string // https://www.googleapis.com
-	GmailBase string // https://gmail.googleapis.com
+	DriveBase  string // https://www.googleapis.com
+	GmailBase  string // https://gmail.googleapis.com
+	SlidesBase string // https://slides.googleapis.com
 }
 
 // driveIDRe is the shape of a Drive file / Gmail message id.
@@ -307,6 +308,73 @@ func (w *Workspace) CreateDoc(ctx context.Context, folderID, title, content stri
 	var f struct{ ID, Name, MimeType, ModifiedTime, WebViewLink string }
 	u := or(w.DriveBase, "https://www.googleapis.com") + "/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,mimeType,modifiedTime,webViewLink"
 	if err := w.call(ctx, http.MethodPost, u, &buf, "multipart/related; boundary="+boundary, &f); err != nil {
+		return DriveFile{}, err
+	}
+	return DriveFile{ID: f.ID, Name: f.Name, MimeType: f.MimeType, ModifiedTime: f.ModifiedTime, WebViewLink: f.WebViewLink}, nil
+}
+
+// Slide is one slide of a generated deck: a title and body lines.
+type Slide struct {
+	Title string   `json:"title"`
+	Body  []string `json:"body"`
+	Notes string   `json:"notes,omitempty"`
+}
+
+// CreateSlides creates a Google Slides deck named title in folderID
+// ("" = My Drive root) with one TITLE_AND_BODY slide per entry. Only
+// drive.file is needed: the app owns the file it creates.
+func (w *Workspace) CreateSlides(ctx context.Context, folderID, title string, slides []Slide) (DriveFile, error) {
+	if strings.TrimSpace(title) == "" {
+		return DriveFile{}, errors.New("title required")
+	}
+	if len(slides) == 0 || len(slides) > 40 {
+		return DriveFile{}, errors.New("slides: 1..40 required")
+	}
+	meta := map[string]any{"name": title, "mimeType": "application/vnd.google-apps.presentation"}
+	if folderID != "" {
+		meta["parents"] = []string{folderID}
+	}
+	mb, _ := json.Marshal(meta)
+	var f struct{ ID, Name, MimeType, ModifiedTime, WebViewLink string }
+	u := or(w.DriveBase, "https://www.googleapis.com") + "/drive/v3/files?supportsAllDrives=true&fields=id,name,mimeType,modifiedTime,webViewLink"
+	if err := w.call(ctx, http.MethodPost, u, bytes.NewReader(mb), "application/json", &f); err != nil {
+		return DriveFile{}, err
+	}
+	slidesBase := or(w.SlidesBase, "https://slides.googleapis.com") + "/v1/presentations/" + url.PathEscape(f.ID)
+	// The new deck starts with one blank title slide; replace it.
+	var deck struct {
+		Slides []struct {
+			ObjectID string `json:"objectId"`
+		} `json:"slides"`
+	}
+	if err := w.call(ctx, http.MethodGet, slidesBase+"?fields=slides.objectId", nil, "", &deck); err != nil {
+		return DriveFile{}, err
+	}
+	var reqs []map[string]any
+	for i, s := range slides {
+		sid := fmt.Sprintf("omk_slide_%03d", i)
+		tid, bid := sid+"_title", sid+"_body"
+		reqs = append(reqs, map[string]any{"createSlide": map[string]any{
+			"objectId":             sid,
+			"insertionIndex":       i,
+			"slideLayoutReference": map[string]any{"predefinedLayout": "TITLE_AND_BODY"},
+			"placeholderIdMappings": []map[string]any{
+				{"layoutPlaceholder": map[string]any{"type": "TITLE"}, "objectId": tid},
+				{"layoutPlaceholder": map[string]any{"type": "BODY"}, "objectId": bid},
+			},
+		}})
+		if t := strings.TrimSpace(s.Title); t != "" {
+			reqs = append(reqs, map[string]any{"insertText": map[string]any{"objectId": tid, "text": t}})
+		}
+		if len(s.Body) > 0 {
+			reqs = append(reqs, map[string]any{"insertText": map[string]any{"objectId": bid, "text": strings.Join(s.Body, "\n")}})
+		}
+	}
+	for _, old := range deck.Slides {
+		reqs = append(reqs, map[string]any{"deleteObject": map[string]any{"objectId": old.ObjectID}})
+	}
+	rb, _ := json.Marshal(map[string]any{"requests": reqs})
+	if err := w.call(ctx, http.MethodPost, slidesBase+":batchUpdate", bytes.NewReader(rb), "application/json", nil); err != nil {
 		return DriveFile{}, err
 	}
 	return DriveFile{ID: f.ID, Name: f.Name, MimeType: f.MimeType, ModifiedTime: f.ModifiedTime, WebViewLink: f.WebViewLink}, nil

@@ -9,6 +9,7 @@ package api
 // Surface is deliberately narrow (the issue's initial line):
 //   drive/search, drive/read      read what the owner can see
 //   gmail/search, gmail/read      read-only; no send/draft endpoint exists
+//   slides/create                 create a new Slides deck, same folder rule
 //   docs/create                   create a new Doc in the owner's chosen
 //                                 output folder (drive.file) — no update,
 //                                 delete or share endpoint exists
@@ -54,7 +55,7 @@ func (h *Handler) workspace(w http.ResponseWriter, r *http.Request) (*connection
 		return nil, false
 	}
 	return &connections.Workspace{M: h.Connections, UserID: tok.UserID,
-		DriveBase: wsBaseOverride, GmailBase: wsBaseOverride}, true
+		DriveBase: wsBaseOverride, GmailBase: wsBaseOverride, SlidesBase: wsBaseOverride}, true
 }
 
 // writeWorkspaceErr maps connection/Google failures to stable codes the
@@ -153,6 +154,45 @@ func (h *Handler) wsGmailRead(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"source": "external", "message": s, "body": body, "truncated": truncated})
 }
 
+// ownerOutputFolder is the owner's configured output folder ("" = My
+// Drive root). Never taken from a request.
+func (h *Handler) ownerOutputFolder(r *http.Request, userID string) string {
+	c, err := h.Store.GetUserConnection(r.Context(), userID, connections.ProviderGoogle)
+	if err != nil {
+		return ""
+	}
+	var s struct {
+		OutputFolderID string `json:"output_folder_id"`
+	}
+	_ = json.Unmarshal([]byte(c.Settings), &s)
+	return s.OutputFolderID
+}
+
+type wsSlidesReq struct {
+	Title  string              `json:"title"`
+	Slides []connections.Slide `json:"slides"`
+}
+
+// wsSlidesCreate creates a Slides deck in the owner's output folder.
+func (h *Handler) wsSlidesCreate(w http.ResponseWriter, r *http.Request) {
+	ws, ok := h.workspace(w, r)
+	if !ok {
+		return
+	}
+	var req wsSlidesReq
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	folder := h.ownerOutputFolder(r, ws.UserID)
+	f, err := ws.CreateSlides(r.Context(), folder, req.Title, req.Slides)
+	if err != nil {
+		writeWorkspaceErr(w, err)
+		return
+	}
+	h.Logger.Info("workspace slides created", "user_id", ws.UserID, "file_id", f.ID)
+	writeJSON(w, http.StatusCreated, map[string]any{"file": f, "folder_id": folder})
+}
+
 // wsDocsCreate creates a Doc in the owner's configured output folder.
 // The folder is NOT taken from the request: the owner sets it at
 // /my/connections, so a prompt-injected request cannot redirect output.
@@ -165,14 +205,7 @@ func (h *Handler) wsDocsCreate(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	folder := ""
-	if c, err := h.Store.GetUserConnection(r.Context(), ws.UserID, connections.ProviderGoogle); err == nil {
-		var s struct {
-			OutputFolderID string `json:"output_folder_id"`
-		}
-		_ = json.Unmarshal([]byte(c.Settings), &s)
-		folder = s.OutputFolderID
-	}
+	folder := h.ownerOutputFolder(r, ws.UserID)
 	f, err := ws.CreateDoc(r.Context(), folder, req.Title, req.Content)
 	if err != nil {
 		writeWorkspaceErr(w, err)

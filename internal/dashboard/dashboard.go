@@ -6,10 +6,12 @@ package dashboard
 import (
 	"embed"
 	"html/template"
+	"log/slog"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/zenryokukikai/omoikane/internal/auth"
+	"github.com/zenryokukikai/omoikane/internal/connections"
 	"github.com/zenryokukikai/omoikane/internal/store"
 )
 
@@ -35,6 +37,24 @@ type Handler struct {
 	// (issue #104 G2). nil = gate registration off (GATE_ADMIN_URL
 	// unset); the save flow then skips the gate step entirely.
 	Gate GateRegistrar
+
+	// Connections handles per-user external account grants (issue #166).
+	// nil = feature off: /my/connections answers 404 (no
+	// KB_CONNECTION_KEY or no workspace OAuth client configured).
+	Connections *connections.Manager
+	// SecureCookies marks cookies Secure (KB_HTTPS) behind a TLS-
+	// terminating proxy, where r.TLS is nil.
+	SecureCookies bool
+	// Log is the dashboard logger; nil = slog.Default().
+	Log *slog.Logger
+}
+
+// Logger returns the dashboard logger.
+func (h *Handler) Logger() *slog.Logger {
+	if h.Log != nil {
+		return h.Log
+	}
+	return slog.Default()
 }
 
 // sessionCookieName must match api.sessionCookieName. Kept duplicated
@@ -57,6 +77,11 @@ func (h *Handler) Mount(r chi.Router) {
 			r.Use(mw.OptionalAuthenticate)
 		}
 		r.Get("/login", h.loginPage)
+		// OAuth return for per-user connections (issue #166): optional
+		// auth like /login — the browser comes back from Google without
+		// ?token=, so the handler takes the user from its own state
+		// cookie (and cross-checks a session when present).
+		r.Get("/my/connections/google/callback", h.googleCallback)
 	})
 
 	// Public: the stylesheet is a compiled-in Go const with no
@@ -137,6 +162,7 @@ func (h *Handler) Mount(r chi.Router) {
 		r.Get("/talk/{id}", h.talkPage)
 		r.Get("/agents", h.agentsPage)
 		r.Get("/my/librarian", h.myLibrarianPage)
+		r.Get("/my/connections", h.connectionsPage)
 		r.Get("/librarian-icon/{userID}", h.librarianIconImage)
 		r.Get("/u/{id}", h.profilePage)
 		r.Get("/members", h.membersPage)
@@ -159,6 +185,9 @@ func (h *Handler) Mount(r chi.Router) {
 		r.Post("/chat/{id}/close", h.chatThreadClose)
 		r.Post("/agents/issue", h.agentsIssue)
 		r.Post("/my/librarian", h.myLibrarianSave)
+		r.Post("/my/connections/google/connect", h.connectGoogle)
+		r.Post("/my/connections/google/disconnect", h.disconnectGoogle)
+		r.Post("/my/connections/google/settings", h.saveGoogleSettings)
 		r.Post("/u/{id}/edit", h.profileEdit)
 		r.Post("/members/invite", h.membersInvite)
 		r.Post("/members/{id}/role", h.membersRoleChange)

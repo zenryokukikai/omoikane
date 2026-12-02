@@ -43,6 +43,10 @@ type pageCtx struct {
 	EntryBriefs map[string]store.EntryBrief
 	// TalkPrefill is the /talk?q= question prefilled into the compose box.
 	TalkPrefill string
+	// /my/connections: the Google connection view and a one-shot
+	// status message key (?msg=).
+	Connection *ConnectionView
+	Flash      string
 	// /activity: the active tab and the repository-name filter.
 	ActivityTab   string
 	ActivityQuery string
@@ -160,13 +164,14 @@ type pageCtx struct {
 	// Personal librarian page (/my/librarian, issue #73).
 	// LibrarianEnabled drives the header link on every page; the rest
 	// only feed the settings page itself.
-	LibrarianEnabled bool                 // OPENCRAB_URL configured → feature on
-	MyLibrarian      *store.UserLibrarian // current row, nil if not set up yet
-	LibrarianName    string               // form echo (current or submitted)
-	LibrarianPersona string               // form echo
-	LibrarianIcon    string               // form echo (text icon)
-	LibrarianSaved   bool                 // success banner after PRG
-	LibrarianError   string               // error banner
+	LibrarianEnabled   bool                 // OPENCRAB_URL configured → feature on
+	ConnectionsEnabled bool                 // per-user external connections configured (issue #166)
+	MyLibrarian        *store.UserLibrarian // current row, nil if not set up yet
+	LibrarianName      string               // form echo (current or submitted)
+	LibrarianPersona   string               // form echo
+	LibrarianIcon      string               // form echo (text icon)
+	LibrarianSaved     bool                 // success banner after PRG
+	LibrarianError     string               // error banner
 
 	// Entries list page (/entries) — filterable index over all entries.
 	// EntriesTotal lets the template show "showing N of M total" without
@@ -201,11 +206,12 @@ type spaceOption struct {
 
 func (h *Handler) renderCtx(r *http.Request) pageCtx {
 	pc := pageCtx{
-		Open:             h.Open,
-		Token:            r.URL.Query().Get("token"),
-		Lang:             resolveLang(r),
-		Ctx:              r.Context(),
-		LibrarianEnabled: h.Librarian != nil,
+		Open:               h.Open,
+		Token:              r.URL.Query().Get("token"),
+		Lang:               resolveLang(r),
+		Ctx:                r.Context(),
+		LibrarianEnabled:   h.Librarian != nil,
+		ConnectionsEnabled: h.Connections != nil,
 	}
 	// Populate Me from the request auth context so every page can show
 	// the signed-in user in the header. Falls through silently when

@@ -1,0 +1,52 @@
+{{define "content"}}
+{{/* /my/connections (issue #166): the owner connects their own Google
+     account so their personal librarian can read Drive/Gmail and create
+     Docs/Slides in a folder they choose — with the owner's own grant.
+     Token values never reach this page. */}}
+<h1>外部サービスとの接続</h1>
+<p class="muted">あなたの個人司書が、あなた自身の権限で外部サービスを使えるようにします。司書が見られるのは、あなたが見られるものだけで、結果もあなたにだけ返します。</p>
+
+{{if .Flash}}<div class="banner">
+  {{if eq .Flash "connected"}}Google を接続しました。
+  {{else if eq .Flash "disconnected"}}Google の接続を外しました(Google 側の許可も取り消しました)。
+  {{else if eq .Flash "saved"}}保存しました。
+  {{else if eq .Flash "denied"}}Google での許可がキャンセルされました。
+  {{else if eq .Flash "badfolder"}}フォルダの URL か ID を読み取れませんでした。
+  {{else if eq .Flash "notconnected"}}先に Google を接続してください。
+  {{else}}接続に失敗しました。もう一度お試しください。{{end}}
+</div>{{end}}
+
+{{with .Connection}}
+<section class="conn-card">
+  <h2>Google(Drive・Docs・Slides・Gmail)</h2>
+  {{if .Connected}}
+  <p>接続中: <strong>{{.Account}}</strong></p>
+  <ul class="conn-perms">
+    <li>Drive: ファイルを探して読む / 指定したフォルダに新しく作る(既存ファイルの変更・削除・共有はしません)</li>
+    <li>Gmail: 探して読むだけ(送信・下書きはしません)</li>
+  </ul>
+
+  <form method="post" action="/my/connections/google/settings{{if $.Token}}?token={{urlq $.Token}}{{end}}" class="conn-form">
+    <label>司書が資料を作るフォルダ(Drive のフォルダ URL か ID。空欄ならマイドライブ直下)
+      <input type="text" name="output_folder" value="{{.Google.OutputFolderID}}" placeholder="https://drive.google.com/drive/folders/…">
+    </label>
+    <button type="submit">保存</button>
+  </form>
+
+  <form method="post" action="/my/connections/google/disconnect{{if $.Token}}?token={{urlq $.Token}}{{end}}" class="conn-form" onsubmit="return confirm('Google の接続を外しますか?司書は Drive や Gmail を使えなくなります。')">
+    <button type="submit" class="conn-danger">接続を外す</button>
+  </form>
+  {{else}}
+  <p>未接続です。接続すると、司書に次のことを頼めるようになります。</p>
+  <ul class="conn-perms">
+    <li>Drive の資料も含めて調べる</li>
+    <li>調べた結果を Docs やスライドにまとめる(あなたが指定したフォルダに作ります)</li>
+    <li>メールを探して読む(送信はしません)</li>
+  </ul>
+  <form method="post" action="/my/connections/google/connect{{if $.Token}}?token={{urlq $.Token}}{{end}}">
+    <button type="submit" class="ask-cta">Google を接続</button>
+  </form>
+  {{end}}
+</section>
+{{end}}
+{{end}}

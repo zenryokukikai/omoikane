@@ -76,6 +76,14 @@ header .nav-main a:hover { color: var(--accent-strong); text-decoration: underli
 .entry-details { margin-top: 2rem; border-top: 1px solid var(--border); padding-top: 0.8rem; }
 .entry-details > summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; }
 
+.conn-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1rem 1.2rem; margin: 1rem 0; }
+.conn-card h2 { margin-top: 0; }
+.conn-perms { font-size: 0.92rem; }
+.conn-form { margin: 0.8rem 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.conn-form input { font: inherit; padding: 0.5rem 0.7rem; border: 1px solid var(--border); border-radius: 8px; }
+.conn-form button { align-self: flex-start; }
+.conn-danger { background: none; border: 1px solid #C0392B; color: #C0392B; border-radius: 8px; padding: 0.35rem 0.8rem; cursor: pointer; font: inherit; }
+
 @media (max-width: 720px) {
   /* The nav takes its own row and wraps; the home/search pages carry a
      hero search box, so the header box is redundant on a phone. */

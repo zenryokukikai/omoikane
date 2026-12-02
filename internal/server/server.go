@@ -22,6 +22,7 @@ import (
 	"github.com/zenryokukikai/omoikane/internal/api"
 	"github.com/zenryokukikai/omoikane/internal/auth/oauth"
 	"github.com/zenryokukikai/omoikane/internal/config"
+	"github.com/zenryokukikai/omoikane/internal/connections"
 	"github.com/zenryokukikai/omoikane/internal/dashboard"
 	"github.com/zenryokukikai/omoikane/internal/enrich"
 	"github.com/zenryokukikai/omoikane/internal/opencrab"
@@ -213,6 +214,28 @@ func BuildRouter(st *store.Store, cfg *config.Config, logger *slog.Logger) (http
 		return nil, fmt.Errorf("dashboard: %w", err)
 	}
 	dashH.GoogleEnabled = apiH.OAuthGoogle != nil
+	dashH.Log = logger
+	dashH.SecureCookies = cfg.HTTPSEnabled
+	// Per-user external account connections (issue #166): on only when
+	// the workspace OAuth client, the token-sealing key and the public
+	// base URL are all configured. Never falls back to plaintext.
+	if cfg.GoogleWorkspaceClientID != "" && cfg.GoogleWorkspaceClientSecret != "" && cfg.OAuthRedirectBase != "" {
+		sealer, sErr := connections.NewSealer(cfg.ConnectionKey)
+		if sErr != nil {
+			logger.Warn("connections disabled", "reason", sErr.Error())
+		} else {
+			dashH.Connections = &connections.Manager{
+				Store:  st,
+				Sealer: sealer,
+				Google: &connections.Google{
+					ClientID:     cfg.GoogleWorkspaceClientID,
+					ClientSecret: cfg.GoogleWorkspaceClientSecret,
+					RedirectURI:  cfg.OAuthRedirectBase + "/my/connections/google/callback",
+				},
+			}
+			logger.Info("connections enabled", "providers", "google")
+		}
+	}
 	// Personal librarian provisioning (issue #73) — enabled only when
 	// the opencrab runtime URL is configured. The kb base URL embedded
 	// into agent instructions reuses OAuthRedirectBase (the deployment's

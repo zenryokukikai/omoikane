@@ -14,13 +14,17 @@ import (
 	"github.com/zenryokukikai/omoikane/internal/auth"
 	"github.com/zenryokukikai/omoikane/internal/auth/oauth"
 	"github.com/zenryokukikai/omoikane/internal/config"
+	"github.com/zenryokukikai/omoikane/internal/connections"
 	"github.com/zenryokukikai/omoikane/internal/enrich"
 	"github.com/zenryokukikai/omoikane/internal/store"
 	"github.com/zenryokukikai/omoikane/internal/version"
 )
 
 type Handler struct {
-	Store       *store.Store
+	Store *store.Store
+	// Connections: per-user external account grants (issue #166). nil =
+	// /v1/me/workspace/* answers 501.
+	Connections *connections.Manager
 	Events      *EventBus // SSE fan-out; nil-safe via EnsureEvents
 	Enricher    enrich.Enricher
 	SecretsMode config.SecretsMode
@@ -298,6 +302,14 @@ func (h *Handler) Mount(r chi.Router) {
 			// one service token, webhook-dispatcher trust level (see
 			// gateway.go).
 			r.With(auth.RequireScope("gateway")).Get("/gateway/librarians", h.gatewayListLibrarians)
+
+			// The caller's own Google Workspace, with the caller's own
+			// grant (issue #166). read for lookups, write to create a Doc.
+			r.With(auth.RequireScope("read")).Post("/me/workspace/drive/search", h.wsDriveSearch)
+			r.With(auth.RequireScope("read")).Post("/me/workspace/drive/read", h.wsDriveRead)
+			r.With(auth.RequireScope("read")).Post("/me/workspace/gmail/search", h.wsGmailSearch)
+			r.With(auth.RequireScope("read")).Post("/me/workspace/gmail/read", h.wsGmailRead)
+			r.With(auth.RequireScope("write")).Post("/me/workspace/docs/create", h.wsDocsCreate)
 			// Gateway-routed /talk threads of one gate instance, with their
 			// reconnect replay cursors (protocol 3: the gate catches up on
 			// connect), and the cursor advance after each dispatch.

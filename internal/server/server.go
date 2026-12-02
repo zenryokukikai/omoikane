@@ -233,8 +233,17 @@ func BuildRouter(st *store.Store, cfg *config.Config, logger *slog.Logger) (http
 					RedirectURI:  cfg.OAuthRedirectBase + "/my/connections/google/callback",
 				},
 			}
+			providers := "google"
+			if cfg.SlackClientID != "" && cfg.SlackClientSecret != "" {
+				dashH.Connections.Slack = &connections.Slack{
+					ClientID:     cfg.SlackClientID,
+					ClientSecret: cfg.SlackClientSecret,
+					RedirectURI:  cfg.OAuthRedirectBase + "/my/connections/slack/callback",
+				}
+				providers += ",slack"
+			}
 			apiH.Connections = dashH.Connections
-			logger.Info("connections enabled", "providers", "google")
+			logger.Info("connections enabled", "providers", providers)
 		}
 	}
 	// Personal librarian provisioning (issue #73) — enabled only when

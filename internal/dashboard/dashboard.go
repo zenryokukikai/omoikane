@@ -82,6 +82,7 @@ func (h *Handler) Mount(r chi.Router) {
 		// ?token=, so the handler takes the user from its own state
 		// cookie (and cross-checks a session when present).
 		r.Get("/my/connections/google/callback", h.googleCallback)
+		r.Get("/my/connections/slack/callback", h.slackCallback)
 	})
 
 	// Public: the stylesheet is a compiled-in Go const with no
@@ -188,6 +189,8 @@ func (h *Handler) Mount(r chi.Router) {
 		r.Post("/my/connections/google/connect", h.connectGoogle)
 		r.Post("/my/connections/google/disconnect", h.disconnectGoogle)
 		r.Post("/my/connections/google/settings", h.saveGoogleSettings)
+		r.Post("/my/connections/slack/connect", h.connectSlack)
+		r.Post("/my/connections/slack/disconnect", h.disconnectSlack)
 		r.Post("/u/{id}/edit", h.profileEdit)
 		r.Post("/members/invite", h.membersInvite)
 		r.Post("/members/{id}/role", h.membersRoleChange)

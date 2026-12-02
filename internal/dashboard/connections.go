@@ -38,6 +38,11 @@ type ConnectionView struct {
 	Account   string
 	Scopes    []string
 	Google    GoogleSettings
+	// Slack: whether the Slack app is configured on this server, and
+	// the owner's Slack connection (workspace name).
+	SlackEnabled   bool
+	SlackConnected bool
+	SlackTeam      string
 }
 
 func (h *Handler) connectionsUser(w http.ResponseWriter, r *http.Request) (string, bool) {
@@ -81,9 +86,135 @@ func (h *Handler) connectionsPage(w http.ResponseWriter, r *http.Request) {
 		v.Scopes = strings.Fields(c.Scopes)
 		_ = json.Unmarshal([]byte(c.Settings), &v.Google)
 	}
+	v.SlackEnabled = h.Connections.Slack != nil
+	if c, err := h.Store.GetUserConnection(r.Context(), uid, connections.ProviderSlack); err == nil {
+		v.SlackConnected = true
+		v.SlackTeam = c.Account
+	}
 	pc.Connection = &v
 	pc.Flash = r.URL.Query().Get("msg")
 	h.render(w, "connections", pc)
+}
+
+// setConnState issues the per-flow state cookie
+// "<state>:<user>:<return query>". The return query is the ?token= the
+// page was opened with (token-only sign-in has no session cookie), so
+// the redirect after the callback lands signed in. HttpOnly, path-
+// scoped, 10 minutes, bound to the user.
+func (h *Handler) setConnState(w http.ResponseWriter, r *http.Request, uid string) (string, error) {
+	state, err := oauth.NewState()
+	if err != nil {
+		return "", err
+	}
+	ret := ""
+	if t := r.URL.Query().Get("token"); t != "" {
+		ret = url.Values{"token": {t}}.Encode()
+	}
+	http.SetCookie(w, &http.Cookie{Name: connStateCookie, Value: state + ":" + uid + ":" + ret, Path: "/my/connections",
+		MaxAge: 600, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil || h.SecureCookies})
+	return state, nil
+}
+
+// readConnState checks a callback's state against the cookie and the
+// signed-in user (if any); ok=false means it already redirected.
+func (h *Handler) readConnState(w http.ResponseWriter, r *http.Request) (uid string, back func(string), ok bool) {
+	ck, err := r.Cookie(connStateCookie)
+	http.SetCookie(w, &http.Cookie{Name: connStateCookie, Value: "", Path: "/my/connections", MaxAge: -1})
+	state, ret := "", ""
+	if err == nil {
+		parts := strings.SplitN(ck.Value, ":", 3)
+		if len(parts) >= 2 {
+			state, uid = parts[0], parts[1]
+		}
+		if len(parts) == 3 {
+			ret = parts[2]
+		}
+	}
+	back = func(msg string) {
+		dest := "/my/connections?msg=" + msg
+		if ret != "" {
+			dest += "&" + ret
+		}
+		http.Redirect(w, r, dest, http.StatusFound)
+	}
+	if state == "" || uid == "" || r.URL.Query().Get("state") != state {
+		http.Redirect(w, r, "/my/connections?msg=state", http.StatusFound)
+		return "", nil, false
+	}
+	if tok := auth.FromContext(r.Context()); tok != nil && tok.UserID != "" && tok.UserID != uid {
+		back("state")
+		return "", nil, false
+	}
+	return uid, back, true
+}
+
+// connectSlack starts the Slack app install / user grant.
+func (h *Handler) connectSlack(w http.ResponseWriter, r *http.Request) {
+	if h.Connections == nil || h.Connections.Slack == nil {
+		http.NotFound(w, r)
+		return
+	}
+	uid, ok := h.connectionsUser(w, r)
+	if !ok {
+		return
+	}
+	if !sameOrigin(r) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	state, err := h.setConnState(w, r, uid)
+	if err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, h.Connections.Slack.AuthorizeURL(state), http.StatusSeeOther)
+}
+
+func (h *Handler) slackCallback(w http.ResponseWriter, r *http.Request) {
+	if h.Connections == nil || h.Connections.Slack == nil {
+		http.NotFound(w, r)
+		return
+	}
+	uid, back, ok := h.readConnState(w, r)
+	if !ok {
+		return
+	}
+	if r.URL.Query().Get("error") != "" {
+		back("denied")
+		return
+	}
+	g, err := h.Connections.Slack.Exchange(r.Context(), r.URL.Query().Get("code"))
+	if err != nil {
+		h.Logger().Warn("slack connect: exchange failed", "user_id", uid, "err", err)
+		back("failed")
+		return
+	}
+	if err := h.Connections.SaveSlack(r.Context(), uid, g); err != nil {
+		h.Logger().Error("slack connect: save failed", "user_id", uid, "err", err)
+		back("failed")
+		return
+	}
+	h.Logger().Info("slack connected", "user_id", uid, "team", g.TeamName)
+	back("slack_connected")
+}
+
+func (h *Handler) disconnectSlack(w http.ResponseWriter, r *http.Request) {
+	if h.Connections == nil {
+		http.NotFound(w, r)
+		return
+	}
+	uid, ok := h.connectionsUser(w, r)
+	if !ok {
+		return
+	}
+	if !sameOrigin(r) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if err := h.Connections.DisconnectSlack(r.Context(), uid); err != nil {
+		h.Logger().Warn("slack disconnect: revoke failed", "user_id", uid, "err", err)
+	}
+	http.Redirect(w, r, backTo(r, "slack_disconnected"), http.StatusSeeOther)
 }
 
 // connectGoogle starts the OAuth flow (POST so a link can't trigger it).
@@ -100,23 +231,11 @@ func (h *Handler) connectGoogle(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	state, err := oauth.NewState()
+	state, err := h.setConnState(w, r, uid)
 	if err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	// The state is bound to the user: a callback finishing for another
-	// signed-in user (shared browser) is refused.
-	// The cookie carries "<state>:<user>[:<return query>]". The return
-	// query is the ?token= the page was opened with (token-only sign-in
-	// has no session cookie), so the redirect after the callback lands
-	// signed-in instead of on /login. HttpOnly, path-scoped, 10 minutes.
-	ret := ""
-	if t := r.URL.Query().Get("token"); t != "" {
-		ret = url.Values{"token": {t}}.Encode()
-	}
-	http.SetCookie(w, &http.Cookie{Name: connStateCookie, Value: state + ":" + uid + ":" + ret, Path: "/my/connections",
-		MaxAge: 600, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil || h.SecureCookies})
 	hint := ""
 	if me, err := h.Store.GetUser(r.Context(), uid); err == nil {
 		hint = me.Email
@@ -129,40 +248,14 @@ func (h *Handler) googleCallback(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	// The return from Google carries no ?token= and, with token-only
-	// sign-in (no session cookie), no other credential either. The user
-	// is therefore taken from the state cookie set by connectGoogle —
-	// HttpOnly, path-scoped, 10-minute, and bound to the random state
-	// Google echoes back — and cross-checked against the signed-in user
-	// when there is one.
-	ck, err := r.Cookie(connStateCookie)
-	http.SetCookie(w, &http.Cookie{Name: connStateCookie, Value: "", Path: "/my/connections", MaxAge: -1})
+	// The return from Google carries no ?token= (token-only sign-in has
+	// no session cookie): the user comes from the state cookie set by
+	// connectGoogle, cross-checked against a signed-in user if any.
+	uid, back, ok := h.readConnState(w, r)
+	if !ok {
+		return
+	}
 	q := r.URL.Query()
-	state, uid, ret := "", "", ""
-	if err == nil {
-		parts := strings.SplitN(ck.Value, ":", 3)
-		if len(parts) >= 2 {
-			state, uid = parts[0], parts[1]
-		}
-		if len(parts) == 3 {
-			ret = parts[2]
-		}
-	}
-	back := func(msg string) {
-		dest := "/my/connections?msg=" + msg
-		if ret != "" {
-			dest += "&" + ret
-		}
-		http.Redirect(w, r, dest, http.StatusFound)
-	}
-	if state == "" || uid == "" || q.Get("state") != state {
-		http.Redirect(w, r, "/my/connections?msg=state", http.StatusFound)
-		return
-	}
-	if tok := auth.FromContext(r.Context()); tok != nil && tok.UserID != "" && tok.UserID != uid {
-		back("state")
-		return
-	}
 	if q.Get("error") != "" {
 		back("denied")
 		return

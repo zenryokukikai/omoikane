@@ -71,6 +71,9 @@ var dashNotCovered = []dashLedgerEntry{
 	{"POST", "/my/connections/google/connect", "starts the session user's own OAuth grant; same-origin POST only (TestConnectGoogleFlow)"},
 	{"POST", "/my/connections/google/disconnect", "revokes the session user's own grant; same-origin POST only"},
 	{"POST", "/my/connections/google/settings", "updates the session user's own folder setting; same-origin POST only"},
+	{"GET", "/my/connections/slack/callback", "OAuth return: state cookie bound to the session user; stores only that user's grant (TestSlackConnectFlow)"},
+	{"POST", "/my/connections/slack/connect", "starts the session user's own Slack grant; same-origin POST only (TestSlackConnectFlow)"},
+	{"POST", "/my/connections/slack/disconnect", "revokes the session user's own Slack grant; same-origin POST only"},
 	{"POST", "/chat/new", "opens a shared coordination thread from form title/intent only — no caller-supplied ids are resolved and the response is a redirect with no entry content (chat_test.go)"},
 }
 

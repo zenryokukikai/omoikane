@@ -196,3 +196,46 @@ func TestGoogleCallbackWithoutToken(t *testing.T) {
 		t.Fatalf("mismatched user: %s", resp.Header.Get("Location"))
 	}
 }
+
+// Slack connect: same state/user binding as Google; the callback stores
+// the owner's grant.
+func TestSlackConnectFlow(t *testing.T) {
+	srv, tok, h := connectionsServer(t)
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "access_token": "xoxb-bot",
+			"team":        map[string]any{"id": "T1", "name": "Example Co"},
+			"authed_user": map[string]any{"id": "U1", "scope": "search:read", "access_token": "xoxp-user"}})
+	}))
+	t.Cleanup(fake.Close)
+	h.Connections.Slack = &connections.Slack{ClientID: "cid", ClientSecret: "cs",
+		RedirectURI: srv.URL + "/my/connections/slack/callback", AuthURL: fake.URL + "/authorize", APIBase: fake.URL}
+	c := noRedirect()
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/my/connections/slack/connect?token="+tok, nil)
+	if resp, _ := c.Do(req); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-site connect: %d", resp.StatusCode)
+	}
+	req, _ = http.NewRequest(http.MethodPost, srv.URL+"/my/connections/slack/connect?token="+tok, nil)
+	req.Header.Set("Origin", srv.URL)
+	resp, _ := c.Do(req)
+	loc, _ := url.Parse(resp.Header.Get("Location"))
+	state := loc.Query().Get("state")
+	var cookie *http.Cookie
+	for _, ck := range resp.Cookies() {
+		if ck.Name == connStateCookie {
+			cookie = ck
+		}
+	}
+	req, _ = http.NewRequest(http.MethodGet, srv.URL+"/my/connections/slack/callback?code=c&state="+state, nil)
+	req.AddCookie(cookie)
+	resp, _ = c.Do(req)
+	if !strings.Contains(resp.Header.Get("Location"), "msg=slack_connected") || !strings.Contains(resp.Header.Get("Location"), "token="+tok) {
+		t.Fatalf("callback: %s", resp.Header.Get("Location"))
+	}
+	if row, err := h.Store.GetUserConnection(req.Context(), "alice", "slack"); err != nil || row.Account != "Example Co" {
+		t.Fatalf("slack row: %+v %v", row, err)
+	}
+	_, body := get(t, srv, "/my/connections", tok)
+	if !strings.Contains(string(body), "Example Co") || strings.Contains(string(body), "xoxp") {
+		t.Fatalf("page:\n%s", body)
+	}
+}

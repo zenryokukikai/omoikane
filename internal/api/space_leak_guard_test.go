@@ -118,6 +118,8 @@ var leakNotCovered = []leakLedgerEntry{
 	{"POST", "/v1/me/workspace/gmail/read", "no omoikane entry content: proxies the caller's OWN Google account (connection looked up by the token's user_id); cross-user isolation pinned by TestWorkspaceUsesTheCallersOwnConnection"},
 	{"POST", "/v1/me/workspace/docs/create", "no omoikane entry content: proxies the caller's OWN Google account (connection looked up by the token's user_id); cross-user isolation pinned by TestWorkspaceUsesTheCallersOwnConnection"},
 	{"POST", "/v1/me/workspace/slides/create", "no omoikane entry content: proxies the caller's OWN Google account (connection looked up by the token's user_id); cross-user isolation pinned by TestWorkspaceUsesTheCallersOwnConnection"},
+	{"POST", "/v1/me/workspace/slack/search", "no omoikane entry content: proxies the caller's OWN Google account (connection looked up by the token's user_id); cross-user isolation pinned by TestWorkspaceUsesTheCallersOwnConnection"},
+	{"POST", "/v1/me/workspace/slack/thread", "no omoikane entry content: proxies the caller's OWN Google account (connection looked up by the token's user_id); cross-user isolation pinned by TestWorkspaceUsesTheCallersOwnConnection"},
 	{"GET", "/v1/gateway/instances/{instanceID}/threads", "gateway ops: infra-scope-gated list of gateway-routed /talk thread ids with their replay cursors (message ids, no entry content); RequireScope's uniform 403 for every other token is pinned in gateway_test.go"},
 	{"PUT", "/v1/gateway/threads/{threadID}/cursor", "gateway ops: infra-scope-gated /talk replay cursor advance (message id validated to belong to the thread, no entry content); RequireScope's uniform 403 for every other token is pinned in gateway_test.go"},
 

@@ -233,6 +233,7 @@ func BuildRouter(st *store.Store, cfg *config.Config, logger *slog.Logger) (http
 					RedirectURI:  cfg.OAuthRedirectBase + "/my/connections/google/callback",
 				},
 			}
+			apiH.Connections = dashH.Connections
 			logger.Info("connections enabled", "providers", "google")
 		}
 	}

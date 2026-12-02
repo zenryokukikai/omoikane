@@ -64,9 +64,9 @@ func writeWorkspaceErr(w http.ResponseWriter, err error) {
 	var gerr *connections.ErrGoogleAPI
 	switch {
 	case errors.Is(err, connections.ErrNotConnected):
-		writeError(w, http.StatusConflict, "NOT_CONNECTED", "Google is not connected. The owner can connect it at /my/connections.", nil)
+		writeError(w, http.StatusConflict, "NOT_CONNECTED", "Not connected. The owner can connect it at /my/connections.", nil)
 	case errors.Is(err, connections.ErrRevoked):
-		writeError(w, http.StatusConflict, "CONNECTION_REVOKED", "The Google grant was revoked or expired. The owner must reconnect at /my/connections.", nil)
+		writeError(w, http.StatusConflict, "CONNECTION_REVOKED", "The grant was revoked or expired. The owner must reconnect at /my/connections.", nil)
 	case errors.As(err, &gerr) && (gerr.Status == http.StatusNotFound):
 		writeError(w, http.StatusNotFound, CodeNotFound, "not found (or not visible to the owner)", nil)
 	case errors.As(err, &gerr) && (gerr.Status == http.StatusForbidden || gerr.Status == http.StatusUnauthorized):
@@ -213,4 +213,44 @@ func (h *Handler) wsDocsCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	h.Logger.Info("workspace doc created", "user_id", ws.UserID, "file_id", f.ID)
 	writeJSON(w, http.StatusCreated, map[string]any{"file": f, "folder_id": folder})
+}
+
+type wsSlackThreadReq struct {
+	ChannelID string `json:"channel_id"`
+	TS        string `json:"ts"`
+	Limit     int    `json:"limit,omitempty"`
+}
+
+func (h *Handler) wsSlackSearch(w http.ResponseWriter, r *http.Request) {
+	ws, ok := h.workspace(w, r)
+	if !ok {
+		return
+	}
+	var req wsSearchReq
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	msgs, err := ws.SlackSearch(r.Context(), req.Query, req.Limit)
+	if err != nil {
+		writeWorkspaceErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"source": "external", "messages": msgs})
+}
+
+func (h *Handler) wsSlackThread(w http.ResponseWriter, r *http.Request) {
+	ws, ok := h.workspace(w, r)
+	if !ok {
+		return
+	}
+	var req wsSlackThreadReq
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	msgs, err := ws.SlackThread(r.Context(), req.ChannelID, req.TS, req.Limit)
+	if err != nil {
+		writeWorkspaceErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"source": "external", "messages": msgs})
 }

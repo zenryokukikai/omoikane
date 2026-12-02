@@ -92,6 +92,10 @@ type Config struct {
 	GoogleWorkspaceClientID     string // KB_GOOGLE_WORKSPACE_CLIENT_ID
 	GoogleWorkspaceClientSecret string // KB_GOOGLE_WORKSPACE_CLIENT_SECRET
 	ConnectionKey               string // KB_CONNECTION_KEY (base64, 32 bytes)
+	// The workspace's Slack app (optional; Slack connections off when
+	// unset).
+	SlackClientID     string // KB_SLACK_CLIENT_ID
+	SlackClientSecret string // KB_SLACK_CLIENT_SECRET
 }
 
 // Load reads configuration from environment variables (see design.md §10 /
@@ -191,6 +195,8 @@ func Load() (*Config, error) {
 	c.GoogleWorkspaceClientID = strings.TrimSpace(os.Getenv("KB_GOOGLE_WORKSPACE_CLIENT_ID"))
 	c.GoogleWorkspaceClientSecret = strings.TrimSpace(os.Getenv("KB_GOOGLE_WORKSPACE_CLIENT_SECRET"))
 	c.ConnectionKey = strings.TrimSpace(os.Getenv("KB_CONNECTION_KEY"))
+	c.SlackClientID = strings.TrimSpace(os.Getenv("KB_SLACK_CLIENT_ID"))
+	c.SlackClientSecret = strings.TrimSpace(os.Getenv("KB_SLACK_CLIENT_SECRET"))
 
 	return c, nil
 }

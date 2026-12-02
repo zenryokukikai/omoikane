@@ -10,6 +10,8 @@
   {{if eq .Flash "connected"}}Google を接続しました。
   {{else if eq .Flash "disconnected"}}Google の接続を外しました(Google 側の許可も取り消しました)。
   {{else if eq .Flash "saved"}}保存しました。
+  {{else if eq .Flash "slack_connected"}}Slack を接続しました。
+  {{else if eq .Flash "slack_disconnected"}}Slack の接続を外しました(Slack 側の許可も取り消しました)。
   {{else if eq .Flash "denied"}}Google での許可がキャンセルされました。
   {{else if eq .Flash "badfolder"}}フォルダの URL か ID を読み取れませんでした。
   {{else if eq .Flash "notconnected"}}先に Google を接続してください。
@@ -48,5 +50,25 @@
   </form>
   {{end}}
 </section>
+
+{{if .SlackEnabled}}
+<section class="conn-card">
+  <h2>Slack</h2>
+  {{if .SlackConnected}}
+  <p>接続中: <strong>{{.SlackTeam}}</strong></p>
+  <ul class="conn-perms">
+    <li>あなたが参加しているチャンネル・DM のメッセージを探して読む(投稿・返信はしません)</li>
+  </ul>
+  <form method="post" action="/my/connections/slack/disconnect{{if $.Token}}?token={{urlq $.Token}}{{end}}" class="conn-form" onsubmit="return confirm('Slack の接続を外しますか?')">
+    <button type="submit" class="conn-danger">接続を外す</button>
+  </form>
+  {{else}}
+  <p>未接続です。接続すると、司書が調べ物で Slack のメッセージも探せるようになります(読むだけです)。</p>
+  <form method="post" action="/my/connections/slack/connect{{if $.Token}}?token={{urlq $.Token}}{{end}}">
+    <button type="submit" class="ask-cta">Slack を接続</button>
+  </form>
+  {{end}}
+</section>
+{{end}}
 {{end}}
 {{end}}

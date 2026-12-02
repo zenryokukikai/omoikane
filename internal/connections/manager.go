@@ -2,6 +2,7 @@ package connections
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ type Manager struct {
 	Store  *store.Store
 	Sealer *Sealer
 	Google *Google
+	Slack  *Slack // nil = Slack connections off
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex // per (user,provider) refresh serialization
@@ -129,4 +131,66 @@ func HasScope(c *store.UserConnection, s string) bool {
 		}
 	}
 	return false
+}
+
+// slackSettings is the non-secret part of a Slack connection.
+type slackSettings struct {
+	SlackUserID string `json:"slack_user_id"`
+	TeamID      string `json:"team_id"`
+}
+
+// SaveSlack stores the owner's Slack grant. The user token goes in the
+// refresh_token column (Slack user tokens do not expire); the bot token
+// (for DMs to the owner) in access_token. Both sealed.
+func (m *Manager) SaveSlack(ctx context.Context, userID string, g *SlackGrant) error {
+	ut, err := m.Sealer.Seal(g.UserToken, aad(userID, ProviderSlack, "refresh"))
+	if err != nil {
+		return err
+	}
+	bt, err := m.Sealer.Seal(g.BotToken, aad(userID, ProviderSlack, "access"))
+	if err != nil {
+		return err
+	}
+	settings, _ := json.Marshal(slackSettings{SlackUserID: g.UserID, TeamID: g.TeamID})
+	return m.Store.PutUserConnection(ctx, &store.UserConnection{
+		UserID: userID, Provider: ProviderSlack, Account: g.TeamName, Scopes: g.UserScopes,
+		RefreshToken: ut, AccessToken: bt, Settings: string(settings),
+	})
+}
+
+// SlackUserToken returns the owner's Slack user token.
+func (m *Manager) SlackUserToken(ctx context.Context, userID string) (string, error) {
+	c, err := m.Store.GetUserConnection(ctx, userID, ProviderSlack)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return "", ErrNotConnected
+		}
+		return "", err
+	}
+	t, err := m.Sealer.Open(c.RefreshToken, aad(userID, ProviderSlack, "refresh"))
+	if err != nil || t == "" {
+		return "", ErrRevoked
+	}
+	return t, nil
+}
+
+// DisconnectSlack revokes the owner's user token and deletes the row.
+func (m *Manager) DisconnectSlack(ctx context.Context, userID string) error {
+	c, err := m.Store.GetUserConnection(ctx, userID, ProviderSlack)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	var revokeErr error
+	if m.Slack != nil {
+		if t, oErr := m.Sealer.Open(c.RefreshToken, aad(userID, ProviderSlack, "refresh")); oErr == nil {
+			revokeErr = m.Slack.Revoke(ctx, t)
+		}
+	}
+	if err := m.Store.DeleteUserConnection(ctx, userID, ProviderSlack); err != nil {
+		return err
+	}
+	return revokeErr
 }

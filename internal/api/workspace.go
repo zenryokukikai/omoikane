@@ -71,6 +71,10 @@ func writeWorkspaceErr(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "NOT_CONNECTED", "Not connected. The owner can connect it at /my/connections.", nil)
 	case errors.Is(err, connections.ErrRevoked):
 		writeError(w, http.StatusConflict, "CONNECTION_REVOKED", "The grant was revoked or expired. The owner must reconnect at /my/connections.", nil)
+	case errors.Is(err, connections.ErrNotFoundAttachment):
+		writeError(w, http.StatusNotFound, CodeNotFound, "no attachment with that part_id", nil)
+	case errors.As(err, new(*connections.ErrUnsupportedFile)):
+		writeError(w, http.StatusUnprocessableEntity, "UNSUPPORTED_FILE", err.Error(), nil)
 	case errors.As(err, &gerr) && (gerr.Status == http.StatusNotFound):
 		writeError(w, http.StatusNotFound, CodeNotFound, "not found (or not visible to the owner)", nil)
 	case errors.As(err, &gerr) && (gerr.Status == http.StatusForbidden || gerr.Status == http.StatusUnauthorized):
@@ -150,12 +154,36 @@ func (h *Handler) wsGmailRead(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	s, body, truncated, err := ws.GmailRead(r.Context(), req.ID, req.MaxBytes)
+	s, body, truncated, atts, err := ws.GmailRead(r.Context(), req.ID, req.MaxBytes)
 	if err != nil {
 		writeWorkspaceErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"source": "external", "message": s, "body": body, "truncated": truncated})
+	writeJSON(w, http.StatusOK, map[string]any{"source": "external", "message": s, "body": body, "truncated": truncated, "attachments": atts})
+}
+
+type wsAttachmentReq struct {
+	ID       string `json:"id"`
+	PartID   string `json:"part_id"`
+	MaxBytes int    `json:"max_bytes,omitempty"`
+}
+
+// wsGmailAttachment returns one attachment's text (PDF / Office / text).
+func (h *Handler) wsGmailAttachment(w http.ResponseWriter, r *http.Request) {
+	ws, ok := h.workspace(w, r)
+	if !ok {
+		return
+	}
+	var req wsAttachmentReq
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	a, text, truncated, err := ws.GmailAttachment(r.Context(), req.ID, req.PartID, req.MaxBytes)
+	if err != nil {
+		writeWorkspaceErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"source": "external", "attachment": a, "text": text, "truncated": truncated})
 }
 
 // ownerOutputFolder is the owner's configured output folder ("" = My

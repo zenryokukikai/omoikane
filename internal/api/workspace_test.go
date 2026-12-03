@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -75,6 +76,15 @@ func (f *fakeGAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.batch = string(b)
 		f.mu.Unlock()
 		_, _ = io.WriteString(w, "{}")
+	case strings.HasSuffix(r.URL.Path, "/messages/msgatt0001"):
+		_ = json.NewEncoder(w).Encode(map[string]any{"snippet": "see attached", "payload": map[string]any{
+			"partId": "", "mimeType": "multipart/mixed", "headers": []map[string]any{{"name": "Subject", "value": "見積"}},
+			"parts": []map[string]any{
+				{"partId": "0", "mimeType": "text/plain", "body": map[string]any{"data": base64.URLEncoding.EncodeToString([]byte("本文です"))}},
+				{"partId": "1", "mimeType": "text/csv", "filename": "quote.csv", "body": map[string]any{"attachmentId": "ATT-volatile-1", "size": 30}},
+			}}})
+	case strings.HasSuffix(r.URL.Path, "/messages/msgatt0001/attachments/ATT-volatile-1"):
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": base64.URLEncoding.EncodeToString([]byte("item,price\nwidget,1200\n"))})
 	case strings.HasSuffix(r.URL.Path, "/messages") && r.Method == http.MethodGet:
 		_ = json.NewEncoder(w).Encode(map[string]any{"messages": []map[string]any{{"id": "msg123456"}}})
 	case strings.HasSuffix(r.URL.Path, "/messages/msg123456"):
@@ -217,5 +227,38 @@ func TestSlidesCreateUsesOwnersFolder(t *testing.T) {
 	}
 	if code, _ := wsPost(t, base+"/v1/me/workspace/slides/create", alice, `{"title":"x","slides":[]}`); code != http.StatusBadRequest {
 		t.Fatalf("empty deck: %d", code)
+	}
+}
+
+// Attachments are listed on gmail/read (by part_id, never Gmail's
+// volatile attachmentId) and read as text through gmail/attachment.
+func TestWorkspaceGmailAttachment(t *testing.T) {
+	base, alice, bob, _, _ := wsServer(t)
+	code, m := wsPost(t, base+"/v1/me/workspace/gmail/read", alice, `{"id":"msgatt0001"}`)
+	if code != 200 || m["body"] != "本文です" {
+		t.Fatalf("read: %d %v", code, m)
+	}
+	atts := m["attachments"].([]any)
+	if len(atts) != 1 || atts[0].(map[string]any)["filename"] != "quote.csv" || atts[0].(map[string]any)["part_id"] != "1" {
+		t.Fatalf("attachments = %v", atts)
+	}
+	if strings.Contains(fmt.Sprint(m), "ATT-volatile") {
+		t.Fatal("Gmail's attachmentId leaked to the caller")
+	}
+	code, m = wsPost(t, base+"/v1/me/workspace/gmail/attachment", alice, `{"id":"msgatt0001","part_id":"1"}`)
+	if code != 200 || m["source"] != "external" || !strings.Contains(m["text"].(string), "widget,1200") {
+		t.Fatalf("attachment: %d %v", code, m)
+	}
+	code, _ = wsPost(t, base+"/v1/me/workspace/gmail/attachment", alice, `{"id":"msgatt0001","part_id":"9"}`)
+	if code != http.StatusNotFound {
+		t.Fatalf("missing part: %d", code)
+	}
+	code, _ = wsPost(t, base+"/v1/me/workspace/gmail/attachment", alice, `{"id":"msgatt0001","part_id":"../x"}`)
+	if code != http.StatusBadRequest {
+		t.Fatalf("bad part id: %d", code)
+	}
+	code, m = wsPost(t, base+"/v1/me/workspace/gmail/attachment", bob, `{"id":"msgatt0001","part_id":"1"}`)
+	if code != http.StatusConflict {
+		t.Fatalf("unconnected bob: %d %v", code, m)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -25,13 +26,18 @@ type Handler struct {
 	// Connections: per-user external account grants (issue #166). nil =
 	// /v1/me/workspace/* answers 501.
 	Connections *connections.Manager
-	Events      *EventBus // SSE fan-out; nil-safe via EnsureEvents
-	Enricher    enrich.Enricher
-	SecretsMode config.SecretsMode
-	PiiMode     config.SecretsMode
-	Logger      *slog.Logger
-	StartedAt   string
-	BuildInfo   string
+	// SlackSigningSecret verifies Slack Events API callbacks (issue
+	// #166: ask your librarian by DM). Empty = /v1/slack/events off.
+	SlackSigningSecret string
+	slackSeenMu        sync.Mutex
+	slackSeenIDs       map[string]time.Time
+	Events             *EventBus // SSE fan-out; nil-safe via EnsureEvents
+	Enricher           enrich.Enricher
+	SecretsMode        config.SecretsMode
+	PiiMode            config.SecretsMode
+	Logger             *slog.Logger
+	StartedAt          string
+	BuildInfo          string
 
 	// Phase A auth — nil disables OAuth login (the rest of the API
 	// keeps working with admin-issued Bearer tokens).
@@ -92,6 +98,9 @@ func (h *Handler) Mount(r chi.Router) {
 
 	r.Route("/v1", func(r chi.Router) {
 		r.Get("/health", h.health)
+		// Slack Events API (signature-verified, no bearer): DMs to the
+		// workspace app become questions to the sender's own librarian.
+		r.Post("/slack/events", h.slackEvents)
 
 		// Phase A — OAuth flow (public; no auth required to initiate)
 		r.Get("/auth/google/login", h.authGoogleLogin)

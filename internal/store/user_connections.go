@@ -139,3 +139,32 @@ func nullBytes(b []byte) any {
 	}
 	return b
 }
+
+// FindUserBySlackID returns the omoikane user whose Slack connection is
+// the given Slack user in the given team. ErrNotFound if none — the only
+// way a Slack identity maps to an omoikane user is an existing grant.
+func (s *Store) FindUserBySlackID(ctx context.Context, teamID, slackUserID string) (string, error) {
+	if teamID == "" || slackUserID == "" {
+		return "", ErrNotFound
+	}
+	var uid string
+	err := s.db.QueryRowContext(ctx, `
+		SELECT user_id FROM user_connections
+		 WHERE provider = 'slack'
+		   AND json_extract(settings, '$.slack_user_id') = ?
+		   AND json_extract(settings, '$.team_id') = ?
+		 LIMIT 1`, slackUserID, teamID).Scan(&uid)
+	return uid, translateErr(err)
+}
+
+// AnySlackBotToken returns the sealed bot token of some connection in
+// the team (all installs of the workspace app share the bot), with the
+// owning user id (for the sealing AAD). ErrNotFound if the team has no
+// connection.
+func (s *Store) AnySlackBotToken(ctx context.Context, teamID string) (userID string, sealed []byte, err error) {
+	err = s.db.QueryRowContext(ctx, `
+		SELECT user_id, access_token FROM user_connections
+		 WHERE provider = 'slack' AND json_extract(settings, '$.team_id') = ?
+		 ORDER BY updated_at DESC LIMIT 1`, teamID).Scan(&userID, &sealed)
+	return userID, sealed, translateErr(err)
+}

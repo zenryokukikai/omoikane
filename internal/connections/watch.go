@@ -236,3 +236,29 @@ func (m *Manager) SlackDMOwner(ctx context.Context, userID, text string) error {
 	}
 	return m.Slack.API(ctx, bot, "chat.postMessage", url.Values{"channel": {open.Channel.ID}, "text": {text}}, nil)
 }
+
+// SlackBotDM sends text from the app's bot to an arbitrary Slack user in
+// the team (used only to point an unconnected sender at the connect
+// page). Uses the bot token of any connection in that team.
+func (m *Manager) SlackBotDM(ctx context.Context, teamID, slackUserID, text string) error {
+	if m.Slack == nil {
+		return ErrNotConnected
+	}
+	owner, sealed, err := m.Store.AnySlackBotToken(ctx, teamID)
+	if err != nil {
+		return ErrNotConnected
+	}
+	bot, err := m.Sealer.Open(sealed, aad(owner, ProviderSlack, "access"))
+	if err != nil || bot == "" {
+		return ErrRevoked
+	}
+	var open struct {
+		Channel struct {
+			ID string `json:"id"`
+		} `json:"channel"`
+	}
+	if err := m.Slack.API(ctx, bot, "conversations.open", url.Values{"users": {slackUserID}}, &open); err != nil {
+		return err
+	}
+	return m.Slack.API(ctx, bot, "chat.postMessage", url.Values{"channel": {open.Channel.ID}, "text": {text}}, nil)
+}

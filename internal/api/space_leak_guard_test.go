@@ -112,6 +112,7 @@ var leakNotCovered = []leakLedgerEntry{
 	{"POST", "/v1/clusters/rebuild", "admin ops: admin-only; clusters the internal space exclusively (store-enforced)"},
 	{"POST", "/v1/librarian/emergency_stop", "admin ops: kill switch, no entry content"},
 	{"GET", "/v1/gateway/librarians", "gateway ops: infra-scope-gated librarian roster (user/agent metadata, no entry content); RequireScope's uniform 403 for every other token is pinned in gateway_test.go"},
+	{"POST", "/v1/slack/events", "Slack-signed webhook, no bearer: writes only into the talk thread of the omoikane user whose Slack grant matches the sender (unmatched senders get a connect pointer, nothing stored); reply mirrored to that same owner — TestSlackAskRoundTrip / TestSlackAskUnconnectedSender"},
 	{"POST", "/v1/me/workspace/drive/search", "no omoikane entry content: proxies the caller's OWN Google account (connection looked up by the token's user_id); cross-user isolation pinned by TestWorkspaceUsesTheCallersOwnConnection"},
 	{"POST", "/v1/me/workspace/drive/read", "no omoikane entry content: proxies the caller's OWN Google account (connection looked up by the token's user_id); cross-user isolation pinned by TestWorkspaceUsesTheCallersOwnConnection"},
 	{"POST", "/v1/me/workspace/gmail/search", "no omoikane entry content: proxies the caller's OWN Google account (connection looked up by the token's user_id); cross-user isolation pinned by TestWorkspaceUsesTheCallersOwnConnection"},

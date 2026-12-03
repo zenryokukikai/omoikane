@@ -55,7 +55,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
         -trimpath -o /out/kb-server ./cmd/kb-server
 
 FROM alpine:3.20
-RUN apk add --no-cache sqlite ca-certificates tzdata wget su-exec && \
+RUN apk add --no-cache sqlite ca-certificates tzdata wget su-exec poppler-utils && \
     addgroup -S kb && adduser -S kb -G kb && \
     mkdir -p /data && chown kb:kb /data
 COPY --from=build /out/kb-server /usr/local/bin/kb-server

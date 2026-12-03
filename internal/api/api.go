@@ -318,6 +318,7 @@ func (h *Handler) Mount(r chi.Router) {
 			r.With(auth.RequireScope("read")).Post("/me/workspace/drive/read", h.wsDriveRead)
 			r.With(auth.RequireScope("read")).Post("/me/workspace/gmail/search", h.wsGmailSearch)
 			r.With(auth.RequireScope("read")).Post("/me/workspace/gmail/read", h.wsGmailRead)
+			r.With(auth.RequireScope("read")).Post("/me/workspace/gmail/attachment", h.wsGmailAttachment)
 			r.With(auth.RequireScope("write")).Post("/me/workspace/docs/create", h.wsDocsCreate)
 			r.With(auth.RequireScope("write")).Post("/me/workspace/slides/create", h.wsSlidesCreate)
 			r.With(auth.RequireScope("read")).Post("/me/workspace/slack/search", h.wsSlackSearch)

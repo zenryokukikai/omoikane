@@ -83,6 +83,37 @@ func (w *Workspace) call(ctx context.Context, method, u string, body io.Reader, 
 	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
 }
 
+// callLimit GETs u into *out reading at most limit bytes; a body over
+// the limit is an error (never a silently cut binary).
+func (w *Workspace) callLimit(ctx context.Context, u string, limit int64, out *string) error {
+	at, err := w.M.GoogleAccessToken(ctx, w.UserID)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+at)
+	resp, err := w.hc().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return &ErrGoogleAPI{Status: resp.StatusCode}
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return err
+	}
+	if int64(len(b)) > limit {
+		return fmt.Errorf("file too large (over %d bytes)", limit)
+	}
+	*out = string(b)
+	return nil
+}
+
 // DriveFile is one search hit.
 type DriveFile struct {
 	ID           string `json:"id"`
@@ -143,8 +174,8 @@ var exportMime = map[string]string{
 }
 
 // DriveRead returns up to maxBytes of a file's text. Google Docs /
-// Slides / Sheets are exported; plain text files are downloaded; other
-// binary types are refused (no PDF/Office parsing here yet).
+// Slides / Sheets are exported; uploaded files (text, PDF, Word,
+// PowerPoint, Excel) are downloaded and extracted (ExtractText).
 func (w *Workspace) DriveRead(ctx context.Context, fileID string, maxBytes int) (name, text string, truncated bool, err error) {
 	if !driveIDRe.MatchString(fileID) {
 		return "", "", false, errors.New("invalid file id")
@@ -160,10 +191,14 @@ func (w *Workspace) DriveRead(ctx context.Context, fileID string, maxBytes int) 
 	var body string
 	if ex, ok := exportMime[meta.MimeType]; ok {
 		err = w.call(ctx, http.MethodGet, base+"/export?mimeType="+url.QueryEscape(ex), nil, "", &body)
-	} else if strings.HasPrefix(meta.MimeType, "text/") || meta.MimeType == "application/json" {
-		err = w.call(ctx, http.MethodGet, base+"?alt=media&supportsAllDrives=true", nil, "", &body)
+	} else if strings.HasPrefix(meta.MimeType, "application/vnd.google-apps.") {
+		return meta.Name, "", false, &ErrUnsupportedFile{MimeType: meta.MimeType}
 	} else {
-		return meta.Name, "", false, fmt.Errorf("unsupported file type %s (open it in Drive)", meta.MimeType)
+		// Uploaded files (PDF, Office, text): download, then extract.
+		var raw string
+		if err = w.callLimit(ctx, base+"?alt=media&supportsAllDrives=true", MaxExtractBytes, &raw); err == nil {
+			body, err = ExtractText(ctx, meta.Name, meta.MimeType, []byte(raw))
+		}
 	}
 	if err != nil {
 		return meta.Name, "", false, err
@@ -223,11 +258,54 @@ func (w *Workspace) GmailSearch(ctx context.Context, query string, limit int) ([
 }
 
 type gmailPart struct {
+	PartID   string `json:"partId"`
 	MimeType string `json:"mimeType"`
+	Filename string `json:"filename"`
 	Body     struct {
-		Data string `json:"data"`
+		Data         string `json:"data"`
+		AttachmentID string `json:"attachmentId"`
+		Size         int    `json:"size"`
 	} `json:"body"`
 	Parts []gmailPart `json:"parts"`
+}
+
+// MailAttachment is one file attached to a message. part_id is what
+// gmail/attachment takes (stable per message; Gmail's own attachmentId
+// is not, so it never leaves the server).
+type MailAttachment struct {
+	PartID   string `json:"part_id"`
+	Filename string `json:"filename"`
+	MimeType string `json:"mime_type"`
+	Size     int    `json:"size"`
+}
+
+func collectAttachments(p gmailPart, out *[]MailAttachment) {
+	if p.Filename != "" && (p.Body.AttachmentID != "" || p.Body.Data != "") {
+		*out = append(*out, MailAttachment{PartID: p.PartID, Filename: p.Filename, MimeType: p.MimeType, Size: p.Body.Size})
+	}
+	for _, c := range p.Parts {
+		collectAttachments(c, out)
+	}
+}
+
+func findPart(p gmailPart, id string) *gmailPart {
+	if p.PartID == id {
+		return &p
+	}
+	for _, c := range p.Parts {
+		if f := findPart(c, id); f != nil {
+			return f
+		}
+	}
+	return nil
+}
+
+func decodeB64URL(s string) ([]byte, error) {
+	b, err := base64.URLEncoding.DecodeString(s)
+	if err != nil {
+		b, err = base64.RawURLEncoding.DecodeString(strings.TrimRight(s, "="))
+	}
+	return b, err
 }
 
 type gmailMessage struct {
@@ -263,10 +341,11 @@ func findText(p gmailPart) string {
 	return ""
 }
 
-// GmailRead returns one message's headers and plain-text body.
-func (w *Workspace) GmailRead(ctx context.Context, id string, maxBytes int) (MailSummary, string, bool, error) {
+// GmailRead returns one message's headers, plain-text body and the
+// list of its attachments.
+func (w *Workspace) GmailRead(ctx context.Context, id string, maxBytes int) (MailSummary, string, bool, []MailAttachment, error) {
 	if !driveIDRe.MatchString(id) {
-		return MailSummary{}, "", false, errors.New("invalid message id")
+		return MailSummary{}, "", false, nil, errors.New("invalid message id")
 	}
 	if maxBytes <= 0 || maxBytes > 100_000 {
 		maxBytes = 20_000
@@ -274,8 +353,10 @@ func (w *Workspace) GmailRead(ctx context.Context, id string, maxBytes int) (Mai
 	var msg gmailMessage
 	u := or(w.GmailBase, "https://gmail.googleapis.com") + "/gmail/v1/users/me/messages/" + url.PathEscape(id) + "?format=full"
 	if err := w.call(ctx, http.MethodGet, u, nil, "", &msg); err != nil {
-		return MailSummary{}, "", false, err
+		return MailSummary{}, "", false, nil, err
 	}
+	atts := []MailAttachment{}
+	collectAttachments(msg.Payload.gmailPart, &atts)
 	s := MailSummary{ID: id, Snippet: msg.Snippet, From: msg.header("From"), To: msg.header("To"),
 		Subject: msg.header("Subject"), Date: msg.header("Date")}
 	body := findText(msg.Payload.gmailPart)
@@ -286,8 +367,58 @@ func (w *Workspace) GmailRead(ctx context.Context, id string, maxBytes int) (Mai
 	if len(body) > maxBytes {
 		body, truncated = cutUTF8(body, maxBytes), true
 	}
-	return s, body, truncated, nil
+	return s, body, truncated, atts, nil
 }
+
+var partIDRe = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*$`)
+
+// GmailAttachment returns the text of one attachment (by part_id from
+// GmailRead). Read-only; extraction per ExtractText.
+func (w *Workspace) GmailAttachment(ctx context.Context, msgID, partID string, maxBytes int) (MailAttachment, string, bool, error) {
+	if !driveIDRe.MatchString(msgID) || !partIDRe.MatchString(partID) {
+		return MailAttachment{}, "", false, errors.New("invalid message id or part id")
+	}
+	if maxBytes <= 0 || maxBytes > 200_000 {
+		maxBytes = 40_000
+	}
+	base := or(w.GmailBase, "https://gmail.googleapis.com") + "/gmail/v1/users/me/messages/" + url.PathEscape(msgID)
+	var msg gmailMessage
+	if err := w.call(ctx, http.MethodGet, base+"?format=full", nil, "", &msg); err != nil {
+		return MailAttachment{}, "", false, err
+	}
+	p := findPart(msg.Payload.gmailPart, partID)
+	if p == nil || p.Filename == "" {
+		return MailAttachment{}, "", false, ErrNotFoundAttachment
+	}
+	a := MailAttachment{PartID: p.PartID, Filename: p.Filename, MimeType: p.MimeType, Size: p.Body.Size}
+	if p.Body.Size > MaxExtractBytes {
+		return a, "", false, fmt.Errorf("attachment too large (%d bytes)", p.Body.Size)
+	}
+	data := p.Body.Data
+	if data == "" {
+		var att struct{ Data string }
+		if err := w.call(ctx, http.MethodGet, base+"/attachments/"+url.PathEscape(p.Body.AttachmentID), nil, "", &att); err != nil {
+			return a, "", false, err
+		}
+		data = att.Data
+	}
+	raw, err := decodeB64URL(data)
+	if err != nil {
+		return a, "", false, errors.New("attachment decode failed")
+	}
+	text, err := ExtractText(ctx, p.Filename, p.MimeType, raw)
+	if err != nil {
+		return a, "", false, err
+	}
+	truncated := false
+	if len(text) > maxBytes {
+		text, truncated = cutUTF8(text, maxBytes), true
+	}
+	return a, text, truncated, nil
+}
+
+// ErrNotFoundAttachment: no attachment with that part id.
+var ErrNotFoundAttachment = errors.New("attachment not found")
 
 // CreateDoc creates a Google Doc named title with the given plain-text
 // (Markdown-ish) content in folderID ("" = My Drive root). Only

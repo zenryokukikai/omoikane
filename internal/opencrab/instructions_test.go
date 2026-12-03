@@ -66,3 +66,16 @@ func TestInstructionsDelegatesResearch(t *testing.T) {
 		t.Fatalf("delegation command missing:\n%s", instr)
 	}
 }
+
+// The front agent must hand mail / Drive / Slack / web questions to
+// kb-ask instead of refusing them itself (it once answered "I cannot
+// access your mailbox" in 3 s without delegating, while kb-ask could
+// read the mail).
+func TestInstructionsDelegatesWorkspaceAndWeb(t *testing.T) {
+	instr := Instructions("n", "u", "p", "")
+	for _, want := range []string{"Gmail", "Drive", "Slack", "ウェブ", "添付ファイル", "自分で判断して断らない"} {
+		if !strings.Contains(instr, want) {
+			t.Errorf("instructions must mention %q so the agent delegates instead of refusing:\n%s", want, instr)
+		}
+	}
+}

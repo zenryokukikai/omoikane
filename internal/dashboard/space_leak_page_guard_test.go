@@ -66,6 +66,7 @@ var dashNotCovered = []dashLedgerEntry{
 	// twins — /my/librarian and /librarian-icon/{userID} — are matrix
 	// rows in space_leak_page_test.go) ----
 	{"POST", "/my/librarian", "operated agent is always the session user's own (user_id from auth ctx, agent id derived server-side); cross-user isolation pinned by TestMyLibrarianSaveTouchesOnlyOwnConfig"},
+	{"GET", "/my/watch/{id}/feedback", "records the session user's own reaction to their own notification row (user_id from auth ctx; another user's id answers 404) — TestWatchFeedback"},
 	{"GET", "/my/connections", "own external connections only: user_id from auth ctx, renders the account label and folder setting, never entry content or token values (TestConnectGoogleFlow)"},
 	{"GET", "/my/connections/google/callback", "OAuth return: state cookie bound to the session user; stores only the session user's grant (TestConnectGoogleFlow)"},
 	{"POST", "/my/connections/google/connect", "starts the session user's own OAuth grant; same-origin POST only (TestConnectGoogleFlow)"},

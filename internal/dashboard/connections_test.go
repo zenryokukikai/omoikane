@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -237,5 +238,26 @@ func TestSlackConnectFlow(t *testing.T) {
 	_, body := get(t, srv, "/my/connections", tok)
 	if !strings.Contains(string(body), "Example Co") || strings.Contains(string(body), "xoxp") {
 		t.Fatalf("page:\n%s", body)
+	}
+}
+
+func TestWatchFeedback(t *testing.T) {
+	srv, tok, h := connectionsServer(t)
+	ctx := context.Background()
+	id, _ := h.Store.AddWatchNotification(ctx, &store.WatchNotification{UserID: "alice", ItemsSeen: 1, Notified: true, Message: "m"})
+	_ = h.Store.CreateUser(ctx, &store.User{ID: "bob", Name: "Bob", Role: "member"})
+	bobID, _ := h.Store.AddWatchNotification(ctx, &store.WatchNotification{UserID: "bob", ItemsSeen: 1, Notified: true, Message: "m"})
+	if code, _ := get(t, srv, fmt.Sprintf("/my/watch/%d/feedback?v=useful", id), tok); code != 200 {
+		t.Fatalf("own feedback: %d", code)
+	}
+	list, _ := h.Store.ListWatchNotifications(ctx, "alice", 5)
+	if len(list) != 1 || list[0].Feedback != "useful" {
+		t.Fatalf("feedback not stored: %+v", list)
+	}
+	if code, _ := get(t, srv, fmt.Sprintf("/my/watch/%d/feedback?v=useful", bobID), tok); code != 404 {
+		t.Fatalf("another user's row: %d, want 404", code)
+	}
+	if code, _ := get(t, srv, fmt.Sprintf("/my/watch/%d/feedback?v=hack", id), tok); code != 400 {
+		t.Fatalf("bad value: %d", code)
 	}
 }

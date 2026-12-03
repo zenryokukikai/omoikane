@@ -164,6 +164,7 @@ func (h *Handler) Mount(r chi.Router) {
 		r.Get("/agents", h.agentsPage)
 		r.Get("/my/librarian", h.myLibrarianPage)
 		r.Get("/my/connections", h.connectionsPage)
+		r.Get("/my/watch/{id}/feedback", h.watchFeedback)
 		r.Get("/librarian-icon/{userID}", h.librarianIconImage)
 		r.Get("/u/{id}", h.profilePage)
 		r.Get("/members", h.membersPage)

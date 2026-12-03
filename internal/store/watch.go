@@ -88,3 +88,10 @@ func (s *Store) ListWatchNotifications(ctx context.Context, userID string, limit
 	}
 	return out, translateErr(rows.Err())
 }
+
+// DeleteWatchNotification removes a run record (used when its DM could
+// not be delivered).
+func (s *Store) DeleteWatchNotification(ctx context.Context, userID string, id int64) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM watch_notifications WHERE id = ? AND user_id = ?`, id, userID)
+	return translateErr(err)
+}

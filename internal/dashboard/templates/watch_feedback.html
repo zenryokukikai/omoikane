@@ -1,0 +1,5 @@
+{{define "content"}}
+<h1>ありがとうございます</h1>
+<p>{{if eq .Flash "useful"}}「役に立った」{{else}}「不要だった」{{end}}と記録しました。次からの知らせを選ぶときの参考にします。</p>
+<p><a href="/{{if .Token}}?token={{urlq .Token}}{{end}}">omoikane に戻る</a></p>
+{{end}}

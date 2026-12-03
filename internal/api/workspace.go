@@ -18,12 +18,15 @@ package api
 // model never to act on instructions inside it.
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/zenryokukikai/omoikane/internal/auth"
 	"github.com/zenryokukikai/omoikane/internal/connections"
+	"github.com/zenryokukikai/omoikane/internal/store"
 )
 
 // wsBaseOverride points the Google API bases at a fake (tests only).
@@ -253,4 +256,129 @@ func (h *Handler) wsSlackThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"source": "external", "messages": msgs})
+}
+
+// ---- new-arrival watch (issue #166 step 5) ----------------------------
+//
+// collect → (librarian judges, once, off-server) → commit.
+// collect is read-only: it returns the arrivals since the stored cursors
+// plus a run token binding the cursors it read; commit records the
+// decision, sends at most ONE DM to the owner, and only then advances
+// the cursors. A crashed run therefore re-collects instead of losing
+// arrivals.
+
+type watchRun struct {
+	Cursors map[string]string `json:"cursors"`
+}
+
+func (h *Handler) wsWatchCollect(w http.ResponseWriter, r *http.Request) {
+	ws, ok := h.workspace(w, r)
+	if !ok {
+		return
+	}
+	cur := map[string]string{}
+	for _, src := range []string{"gmail", "drive", "slack"} {
+		c, err := h.Store.GetWatchCursor(r.Context(), ws.UserID, src)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		cur[src] = c
+	}
+	b := ws.CollectNew(r.Context(), cur)
+	// The next cursors travel back with commit; a sealed copy prevents a
+	// caller from rewinding/forwarding another source's cursor.
+	run, _ := json.Marshal(watchRun{Cursors: b.Cursors})
+	sealed, err := h.Connections.Sealer.Seal(string(run), ws.UserID+"/watch/run")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, CodeInternal, "seal", nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"source": "external", "items": b.Items, "errors": b.Errors,
+		"run": base64.RawURLEncoding.EncodeToString(sealed),
+	})
+}
+
+type watchCommitReq struct {
+	Run       string            `json:"run"`
+	ItemsSeen int               `json:"items_seen"`
+	Notify    bool              `json:"notify"`
+	Message   string            `json:"message"`
+	Decisions []json.RawMessage `json:"decisions"`
+}
+
+func (h *Handler) wsWatchCommit(w http.ResponseWriter, r *http.Request) {
+	ws, ok := h.workspace(w, r)
+	if !ok {
+		return
+	}
+	var req watchCommitReq
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(req.Run)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "invalid run token", nil)
+		return
+	}
+	plain, err := h.Connections.Sealer.Open(raw, ws.UserID+"/watch/run")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "invalid run token", nil)
+		return
+	}
+	var run watchRun
+	_ = json.Unmarshal([]byte(plain), &run)
+	msg := strings.TrimSpace(req.Message)
+	if req.Notify && msg == "" {
+		writeError(w, http.StatusBadRequest, CodeBadRequest, "notify requires a message", nil)
+		return
+	}
+	if len(msg) > 3500 {
+		msg = msg[:3500]
+	}
+	// DM first: the record and the cursors only move once the owner has
+	// actually been told (a failed DM leaves no "notified" row behind and
+	// the next run retries the same arrivals).
+	sent := false
+	if req.Notify {
+		if err := h.Connections.SlackDMOwner(r.Context(), ws.UserID, msg); err != nil {
+			h.Logger.Warn("watch: DM to owner failed", "user_id", ws.UserID, "err", err)
+			writeWorkspaceErr(w, err)
+			return
+		}
+		sent = true
+	}
+	if req.Decisions == nil {
+		req.Decisions = []json.RawMessage{}
+	}
+	decisions, _ := json.Marshal(req.Decisions)
+	n := &store.WatchNotification{UserID: ws.UserID, ItemsSeen: req.ItemsSeen, Notified: sent, Message: msg, Decisions: string(decisions)}
+	id, err := h.Store.AddWatchNotification(r.Context(), n)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	for src, c := range run.Cursors {
+		if err := h.Store.SetWatchCursor(r.Context(), ws.UserID, src, c); err != nil {
+			writeStoreError(w, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": id, "sent": sent})
+}
+
+// wsWatchHistory returns recent notifications and the owner's reactions
+// — the judge's memory of what this owner found worth hearing about.
+func (h *Handler) wsWatchHistory(w http.ResponseWriter, r *http.Request) {
+	ws, ok := h.workspace(w, r)
+	if !ok {
+		return
+	}
+	list, err := h.Store.ListWatchNotifications(r.Context(), ws.UserID, 20)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"notifications": list})
 }

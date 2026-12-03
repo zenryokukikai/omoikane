@@ -21,6 +21,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -337,27 +338,33 @@ func (h *Handler) wsWatchCommit(w http.ResponseWriter, r *http.Request) {
 	if len(msg) > 3500 {
 		msg = msg[:3500]
 	}
-	// DM first: the record and the cursors only move once the owner has
-	// actually been told (a failed DM leaves no "notified" row behind and
-	// the next run retries the same arrivals).
-	sent := false
-	if req.Notify {
-		if err := h.Connections.SlackDMOwner(r.Context(), ws.UserID, msg); err != nil {
-			h.Logger.Warn("watch: DM to owner failed", "user_id", ws.UserID, "err", err)
-			writeWorkspaceErr(w, err)
-			return
-		}
-		sent = true
-	}
+	// Record first (to get an id for the feedback links), DM second; on
+	// a failed DM the record is removed again so no "notified" row is
+	// left behind, and the cursors stay put so the next run retries.
 	if req.Decisions == nil {
 		req.Decisions = []json.RawMessage{}
 	}
 	decisions, _ := json.Marshal(req.Decisions)
-	n := &store.WatchNotification{UserID: ws.UserID, ItemsSeen: req.ItemsSeen, Notified: sent, Message: msg, Decisions: string(decisions)}
+	n := &store.WatchNotification{UserID: ws.UserID, ItemsSeen: req.ItemsSeen, Notified: req.Notify, Message: msg, Decisions: string(decisions)}
 	id, err := h.Store.AddWatchNotification(r.Context(), n)
 	if err != nil {
 		writeStoreError(w, err)
 		return
+	}
+	sent := false
+	if req.Notify {
+		text := msg
+		if h.OAuthRedirectBase != "" {
+			fb := fmt.Sprintf("%s/my/watch/%d/feedback?v=", h.OAuthRedirectBase, id)
+			text += fmt.Sprintf("\n\n<%suseful|👍 役に立った> ・ <%snot_needed|👎 不要だった>", fb, fb)
+		}
+		if err := h.Connections.SlackDMOwner(r.Context(), ws.UserID, text); err != nil {
+			h.Logger.Warn("watch: DM to owner failed", "user_id", ws.UserID, "err", err)
+			_ = h.Store.DeleteWatchNotification(r.Context(), ws.UserID, id)
+			writeWorkspaceErr(w, err)
+			return
+		}
+		sent = true
 	}
 	for src, c := range run.Cursors {
 		if err := h.Store.SetWatchCursor(r.Context(), ws.UserID, src, c); err != nil {

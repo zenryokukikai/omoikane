@@ -14,7 +14,10 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
+
+	"github.com/go-chi/chi/v5"
 
 	"github.com/zenryokukikai/omoikane/internal/auth"
 	"github.com/zenryokukikai/omoikane/internal/auth/oauth"
@@ -354,4 +357,37 @@ func (h *Handler) saveGoogleSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, backTo(r, "saved"), http.StatusSeeOther)
+}
+
+// watchFeedback records the owner's reaction to a new-arrival
+// notification (issue #166): the 👍/👎 links in the Slack DM land here.
+// A GET from the owner's own browser session; it only ever touches the
+// signed-in user's own row, and the value is one of two words.
+func (h *Handler) watchFeedback(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.connectionsUser(w, r)
+	if !ok {
+		return
+	}
+	v := r.URL.Query().Get("v")
+	if v != "useful" && v != "not_needed" {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if err := h.Store.SetWatchFeedback(r.Context(), uid, id, v); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	pc := h.renderCtx(r)
+	pc.Title = "omoikane — ありがとうございます"
+	pc.Flash = v
+	h.render(w, "watch_feedback", pc)
 }

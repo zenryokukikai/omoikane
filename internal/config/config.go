@@ -94,8 +94,9 @@ type Config struct {
 	ConnectionKey               string // KB_CONNECTION_KEY (base64, 32 bytes)
 	// The workspace's Slack app (optional; Slack connections off when
 	// unset).
-	SlackClientID     string // KB_SLACK_CLIENT_ID
-	SlackClientSecret string // KB_SLACK_CLIENT_SECRET
+	SlackClientID      string // KB_SLACK_CLIENT_ID
+	SlackClientSecret  string // KB_SLACK_CLIENT_SECRET
+	SlackSigningSecret string // KB_SLACK_SIGNING_SECRET (Events API: ask the librarian by DM)
 }
 
 // Load reads configuration from environment variables (see design.md §10 /
@@ -197,6 +198,7 @@ func Load() (*Config, error) {
 	c.ConnectionKey = strings.TrimSpace(os.Getenv("KB_CONNECTION_KEY"))
 	c.SlackClientID = strings.TrimSpace(os.Getenv("KB_SLACK_CLIENT_ID"))
 	c.SlackClientSecret = strings.TrimSpace(os.Getenv("KB_SLACK_CLIENT_SECRET"))
+	c.SlackSigningSecret = strings.TrimSpace(os.Getenv("KB_SLACK_SIGNING_SECRET"))
 
 	return c, nil
 }

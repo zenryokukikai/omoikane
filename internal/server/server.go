@@ -241,6 +241,7 @@ func BuildRouter(st *store.Store, cfg *config.Config, logger *slog.Logger) (http
 					RedirectURI:  cfg.OAuthRedirectBase + "/my/connections/slack/callback",
 				}
 				providers += ",slack"
+				apiH.SlackSigningSecret = cfg.SlackSigningSecret
 			}
 			apiH.Connections = dashH.Connections
 			logger.Info("connections enabled", "providers", providers)

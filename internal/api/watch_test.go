@@ -38,6 +38,12 @@ func (f *fakeWatchSlack) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			{"channel": map[string]any{"id": "C0123456", "name": "dev"}, "user": "U2", "username": "bob", "ts": f.nowTS, "text": "@alice 至急: 本番の証明書が明日切れます", "permalink": "https://x.slack.com/p1"},
 			{"channel": map[string]any{"id": "C0123456", "name": "dev"}, "user": "U1", "ts": f.nowTS, "text": "my own message"},
 		}}})
+	case "/conversations.replies", "/conversations.history":
+		// The owner (U1) already answered in the conversation after the mention.
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "messages": []map[string]any{
+			{"user": "U2", "ts": f.nowTS, "text": "@alice 至急"},
+			{"user": "U1", "ts": "9999999999.000200", "text": "対応済みです、更新しました"},
+		}})
 	case "/conversations.open":
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "channel": map[string]any{"id": "D1"}})
 	case "/chat.postMessage":
@@ -106,6 +112,11 @@ func TestWatchCollectJudgeCommit(t *testing.T) {
 	items := m["items"].([]any)
 	if code != 200 || len(items) != 1 || !strings.Contains(items[0].(map[string]any)["text"].(string), "証明書") || m["source"] != "external" {
 		t.Fatalf("second collect: %d %v", code, m)
+	}
+	// The owner's own later reply in that conversation rides along as a
+	// fact for the judge (it is not filtered out by rule).
+	if fu, _ := items[0].(map[string]any)["owner_followup"].(string); !strings.Contains(fu, "対応済みです") || strings.Count(fu, "対応済みです") != 1 {
+		t.Fatalf("owner_followup = %q", fu)
 	}
 	if after, _ := st.GetWatchCursor(ctx, "alice", "slack"); after != before || len(fs.posts) != 0 {
 		t.Fatal("collect must not move cursors or send anything")

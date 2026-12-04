@@ -27,7 +27,15 @@ type WatchItem struct {
 	Title  string `json:"title,omitempty"` // subject / file name
 	Text   string `json:"text"`            // snippet / message text (bounded)
 	Link   string `json:"link,omitempty"`
+	// OwnerFollowup is what the owner themself wrote in the same
+	// conversation AFTER this item (mail thread / Slack thread or DM),
+	// "" when nothing. A fact for the judge — it decides whether the
+	// item still needs the owner (no rule drops it here).
+	OwnerFollowup string `json:"owner_followup,omitempty"`
 }
+
+// maxFollowupChecks bounds the per-run follow-up lookups (API calls).
+const maxFollowupChecks = 20
 
 // WatchBatch is one run's collected arrivals plus the cursors to
 // commit once the run has been recorded.
@@ -98,11 +106,57 @@ func (w *Workspace) newMail(ctx context.Context, cursor string, now time.Time) (
 		return nil, "", err
 	}
 	out := make([]WatchItem, 0, len(msgs))
-	for _, m := range msgs {
-		out = append(out, WatchItem{Source: "gmail", Ref: m.ID, When: m.Date, From: m.From, Title: m.Subject,
-			Text: clip(m.Snippet, watchItemText), Link: "https://mail.google.com/mail/u/0/#all/" + m.ID})
+	for i, m := range msgs {
+		it := WatchItem{Source: "gmail", Ref: m.ID, When: m.Date, From: m.From, Title: m.Subject,
+			Text: clip(m.Snippet, watchItemText), Link: "https://mail.google.com/mail/u/0/#all/" + m.ID}
+		if i < maxFollowupChecks {
+			it.OwnerFollowup = w.mailOwnerFollowup(ctx, m.ID)
+		}
+		out = append(out, it)
 	}
 	return out, next, nil
+}
+
+// mailOwnerFollowup: the owner's own (SENT) messages in the same thread
+// after msgID, as "date: snippet" lines. Best effort ("" on error).
+func (w *Workspace) mailOwnerFollowup(ctx context.Context, msgID string) string {
+	base := or(w.GmailBase, "https://gmail.googleapis.com") + "/gmail/v1/users/me"
+	var m struct {
+		ThreadID     string `json:"threadId"`
+		InternalDate string `json:"internalDate"`
+	}
+	if w.call(ctx, http.MethodGet, base+"/messages/"+url.PathEscape(msgID)+"?format=minimal", nil, "", &m) != nil || m.ThreadID == "" {
+		return ""
+	}
+	var t struct {
+		Messages []struct {
+			LabelIDs     []string `json:"labelIds"`
+			InternalDate string   `json:"internalDate"`
+			Snippet      string   `json:"snippet"`
+		} `json:"messages"`
+	}
+	if w.call(ctx, http.MethodGet, base+"/threads/"+url.PathEscape(m.ThreadID)+"?format=minimal", nil, "", &t) != nil {
+		return ""
+	}
+	after, _ := strconv.ParseInt(m.InternalDate, 10, 64)
+	var lines []string
+	for _, x := range t.Messages {
+		d, _ := strconv.ParseInt(x.InternalDate, 10, 64)
+		if d <= after || !hasLabel(x.LabelIDs, "SENT") {
+			continue
+		}
+		lines = append(lines, time.UnixMilli(d).UTC().Format(time.RFC3339)+" 返信: "+clip(x.Snippet, 200))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func hasLabel(ls []string, l string) bool {
+	for _, x := range ls {
+		if x == l {
+			return true
+		}
+	}
+	return false
 }
 
 // newDrive: files the owner can see that someone ELSE modified after the
@@ -199,12 +253,69 @@ func (w *Workspace) newSlack(ctx context.Context, cursor string, now time.Time) 
 			if from == "" {
 				from = m.User
 			}
-			out = append(out, WatchItem{Source: "slack", Ref: m.Channel.ID + "/" + m.TS,
+			it := WatchItem{Source: "slack", Ref: m.Channel.ID + "/" + m.TS,
 				When: time.Unix(int64(ts), 0).UTC().Format(time.RFC3339), From: from, Where: m.Channel.Name,
-				Text: clip(m.Text, watchItemText), Link: m.Permalink})
+				Text: clip(m.Text, watchItemText), Link: m.Permalink}
+			if len(out) < maxFollowupChecks {
+				it.OwnerFollowup = w.slackOwnerFollowup(ctx, tok, st.SlackUserID, m.Channel.ID, m.TS, m.Permalink)
+			}
+			out = append(out, it)
 		}
 	}
 	return out, next, nil
+}
+
+// slackOwnerFollowup: what the owner posted after ts in the same
+// conversation — the thread the item is in (or the thread started on
+// it), and for DMs / small channels the channel itself. Best effort.
+func (w *Workspace) slackOwnerFollowup(ctx context.Context, tok, owner, channel, ts, permalink string) string {
+	if owner == "" || !slackChanRe.MatchString(channel) || !slackTSRe.MatchString(ts) {
+		return ""
+	}
+	type msg struct {
+		User string `json:"user"`
+		TS   string `json:"ts"`
+		Text string `json:"text"`
+	}
+	var lines []string
+	seen := map[string]bool{}
+	collect := func(ms []msg) {
+		for _, x := range ms {
+			if x.User != owner || seen[x.TS] || !tsAfter(x.TS, ts) {
+				continue
+			}
+			seen[x.TS] = true
+			f, _ := strconv.ParseFloat(x.TS, 64)
+			lines = append(lines, time.Unix(int64(f), 0).UTC().Format(time.RFC3339)+" 発言: "+clip(x.Text, 200))
+		}
+	}
+	// The thread: the item's parent (from the permalink) or the item itself.
+	thread := ts
+	if u, err := url.Parse(permalink); err == nil {
+		if tt := u.Query().Get("thread_ts"); slackTSRe.MatchString(tt) {
+			thread = tt
+		}
+	}
+	var rep struct {
+		Messages []msg `json:"messages"`
+	}
+	if w.M.Slack.API(ctx, tok, "conversations.replies", url.Values{"channel": {channel}, "ts": {thread}, "oldest": {ts}, "limit": {"50"}}, &rep) == nil {
+		collect(rep.Messages)
+	}
+	// The conversation after the item (a DM answer is usually not threaded).
+	var hist struct {
+		Messages []msg `json:"messages"`
+	}
+	if w.M.Slack.API(ctx, tok, "conversations.history", url.Values{"channel": {channel}, "oldest": {ts}, "limit": {"30"}}, &hist) == nil {
+		collect(hist.Messages)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func tsAfter(a, b string) bool {
+	fa, _ := strconv.ParseFloat(a, 64)
+	fb, _ := strconv.ParseFloat(b, 64)
+	return fa > fb
 }
 
 // SlackDMOwner sends text to the owner as a DM from the app's bot. The

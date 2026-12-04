@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -53,5 +54,16 @@ func TestMailOwnerFollowup(t *testing.T) {
 	got := w.mailOwnerFollowup(ctx, "m1")
 	if !strings.Contains(got, "16時で参加します") || strings.Contains(got, "earlier") || strings.Contains(got, "someone else") {
 		t.Fatalf("followup = %q", got)
+	}
+}
+
+func TestCapFollowupKeepsLatest(t *testing.T) {
+	var lines []string
+	for i := 20; i >= 1; i-- { // newest first, like conversations.history
+		lines = append(lines, fmt.Sprintf("2026-12-04T00:%02d:00Z 発言: m%d", i, i))
+	}
+	got := capFollowup(lines)
+	if !strings.Contains(got, "ほかに 12 件") || !strings.HasSuffix(got, "m20") || strings.Contains(got, "m12\n") {
+		t.Fatalf("got %q", got)
 	}
 }

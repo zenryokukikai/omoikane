@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -147,7 +148,7 @@ func (w *Workspace) mailOwnerFollowup(ctx context.Context, msgID string) string 
 		}
 		lines = append(lines, time.UnixMilli(d).UTC().Format(time.RFC3339)+" 返信: "+clip(x.Snippet, 200))
 	}
-	return strings.Join(lines, "\n")
+	return capFollowup(lines)
 }
 
 func hasLabel(ls []string, l string) bool {
@@ -308,6 +309,20 @@ func (w *Workspace) slackOwnerFollowup(ctx context.Context, tok, owner, channel,
 	}
 	if w.M.Slack.API(ctx, tok, "conversations.history", url.Values{"channel": {channel}, "oldest": {ts}, "limit": {"30"}}, &hist) == nil {
 		collect(hist.Messages)
+	}
+	return capFollowup(lines)
+}
+
+// maxFollowupLines bounds owner_followup: the judge needs "has the
+// owner answered, and what was the latest", not the whole conversation.
+const maxFollowupLines = 8
+
+// capFollowup keeps the latest maxFollowupLines lines (each line starts
+// with an RFC3339 timestamp, so a string sort is chronological).
+func capFollowup(lines []string) string {
+	sort.Strings(lines)
+	if len(lines) > maxFollowupLines {
+		lines = append([]string{fmt.Sprintf("(ほかに %d 件の発言あり)", len(lines)-maxFollowupLines)}, lines[len(lines)-maxFollowupLines:]...)
 	}
 	return strings.Join(lines, "\n")
 }

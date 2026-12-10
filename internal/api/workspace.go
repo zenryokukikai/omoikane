@@ -71,6 +71,8 @@ func writeWorkspaceErr(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "NOT_CONNECTED", "Not connected. The owner can connect it at /my/connections.", nil)
 	case errors.Is(err, connections.ErrRevoked):
 		writeError(w, http.StatusConflict, "CONNECTION_REVOKED", "The grant was revoked or expired. The owner must reconnect at /my/connections.", nil)
+	case errors.Is(err, connections.ErrSlackFileScope):
+		writeError(w, http.StatusConflict, "RECONNECT_REQUIRED", "This grant cannot download files. The owner must reconnect Slack at /my/connections (files:read).", nil)
 	case errors.Is(err, connections.ErrNotFoundAttachment):
 		writeError(w, http.StatusNotFound, CodeNotFound, "no attachment with that part_id", nil)
 	case errors.As(err, new(*connections.ErrUnsupportedFile)):
@@ -285,6 +287,30 @@ func (h *Handler) wsSlackThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"source": "external", "messages": msgs})
+}
+
+type wsSlackFileReq struct {
+	FileID   string `json:"file_id"`
+	MaxBytes int    `json:"max_bytes,omitempty"`
+}
+
+// wsSlackFile returns the text of one file attached to a Slack message
+// the owner can see (PDF / Office / text), by file_id.
+func (h *Handler) wsSlackFile(w http.ResponseWriter, r *http.Request) {
+	ws, ok := h.workspace(w, r)
+	if !ok {
+		return
+	}
+	var req wsSlackFileReq
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	f, text, truncated, err := ws.SlackFileText(r.Context(), req.FileID, req.MaxBytes)
+	if err != nil {
+		writeWorkspaceErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"source": "external", "file": f, "text": text, "truncated": truncated})
 }
 
 // ---- new-arrival watch (issue #166 step 5) ----------------------------

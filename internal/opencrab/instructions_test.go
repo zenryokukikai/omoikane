@@ -79,3 +79,16 @@ func TestInstructionsDelegatesWorkspaceAndWeb(t *testing.T) {
 		}
 	}
 }
+
+// kb-ask does not see the conversation: the instructions must make the
+// agent carry the referents and links into the delegated question (the
+// librarian once lost "the NDA that just came" — a file in a Slack
+// thread its own notification had linked — and searched mail instead).
+func TestInstructionsCarryConversationIntoDelegation(t *testing.T) {
+	instr := Instructions("n", "u", "p", "")
+	for _, want := range []string{"kb-ask はこの会話を見られない", "リンク", "さっきの"} {
+		if !strings.Contains(instr, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}

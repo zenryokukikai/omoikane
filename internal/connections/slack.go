@@ -23,9 +23,11 @@ const ProviderSlack = "slack"
 
 // SlackUserScopes: read-only. search:read covers message search across
 // channels/DMs the owner is in; the *:history / *:read scopes allow
-// reading a thread or channel around a hit; users:read resolves names.
+// reading a thread or channel around a hit; users:read resolves names;
+// files:read downloads a file attached to a message (read as text).
 var SlackUserScopes = []string{
 	"search:read",
+	"files:read",
 	"channels:history", "channels:read",
 	"groups:history", "groups:read",
 	"im:history", "im:read",
@@ -158,6 +160,38 @@ func (s *Slack) API(ctx context.Context, token, method string, params url.Values
 	}
 	return nil
 }
+
+// Download GETs a private Slack file URL with the user token, reading
+// at most limit bytes (over the limit is an error). Slack answers an
+// HTML sign-in page instead of the file when the token lacks
+// files:read; that is reported as such.
+func (s *Slack) Download(ctx context.Context, token, fileURL string, limit int64) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fileURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := s.hc().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 || strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
+		return nil, ErrSlackFileScope
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > limit {
+		return nil, fmt.Errorf("file too large (over %d bytes)", limit)
+	}
+	return b, nil
+}
+
+// ErrSlackFileScope: the grant cannot download files (reconnect Slack
+// so the files:read scope is granted).
+var ErrSlackFileScope = errors.New("slack: cannot download the file with this grant (reconnect Slack at /my/connections to grant files:read)")
 
 // Revoke invalidates a token (best effort).
 func (s *Slack) Revoke(ctx context.Context, token string) error {

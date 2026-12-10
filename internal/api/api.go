@@ -323,6 +323,7 @@ func (h *Handler) Mount(r chi.Router) {
 			r.With(auth.RequireScope("write")).Post("/me/workspace/slides/create", h.wsSlidesCreate)
 			r.With(auth.RequireScope("read")).Post("/me/workspace/slack/search", h.wsSlackSearch)
 			r.With(auth.RequireScope("read")).Post("/me/workspace/slack/thread", h.wsSlackThread)
+			r.With(auth.RequireScope("read")).Post("/me/workspace/slack/file", h.wsSlackFile)
 			// New-arrival watch: collect is read-only; commit records the
 			// run, DMs the owner at most once, then advances cursors.
 			r.With(auth.RequireScope("read")).Post("/me/workspace/watch/collect", h.wsWatchCollect)

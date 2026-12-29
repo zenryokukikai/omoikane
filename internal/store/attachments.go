@@ -56,6 +56,7 @@ var validAttachmentRoles = map[string]bool{
 	"log":             true,
 	"model-artifact":  true,
 	"analysis-script": true,
+	"deliverable":     true, // a finished output registered on /work
 }
 
 // ValidAttachmentRole reports whether r is in the standard vocabulary.

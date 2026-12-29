@@ -196,6 +196,9 @@ type pageCtx struct {
 	// EntrySpaceName labels the entry page's space badge ("" for
 	// internal-space entries: internal is the unmarked default).
 	EntrySpaceName string
+
+	// Work is the /work pages' view (board, project, task).
+	Work *workView
 }
 
 // spaceOption is one choice in the /entries space select.

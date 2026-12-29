@@ -15,6 +15,7 @@
   <nav class="nav-main">
     <a href="/search{{if .Token}}?token={{urlq .Token}}{{end}}">🔎 探す</a>
     <a href="{{.AskURL ""}}" title="ナレッジベースを調べて答えます">{{if .NavLibrarian}}{{with .LibrarianIconURL .NavLibrarian}}<img class="nav-libicon" src="{{.}}" alt="">{{else}}{{$.NavLibrarian.IconText}}{{end}}{{else}}💬{{end}} {{.AskName}}に聞く</a>
+    <a href="/work{{if .Token}}?token={{urlq .Token}}{{end}}" title="いま動いている仕事と進み具合">📋 仕事</a>
     <a href="/journal{{if .Token}}?token={{urlq .Token}}{{end}}">📖 日誌</a>
     <a href="/activity{{if .Token}}?token={{urlq .Token}}{{end}}" title="リポジトリの commit・PR・CI の日次 / 月次まとめ">📈 リポジトリ</a>
     {{if .Me}}<a href="/entries/new{{if .Token}}?token={{urlq .Token}}{{end}}">✏️ 書く</a>{{end}}
@@ -119,3 +120,97 @@
   {{else}}<span class="pager-link pager-disabled">next →</span>{{end}}
 </nav>
 {{end}}{{end}}{{end}}
+{{/* ---- shared pieces of the /work pages ---- */}}
+{{define "work-count"}}
+{{if .Total}}<div class="work-count"><span>完了 {{.Done}} / 全 {{.Total}} 件</span><progress value="{{.Done}}" max="{{.Total}}"></progress></div>
+{{else}}<div class="work-count">タスクはまだありません</div>{{end}}
+{{end}}
+
+{{define "work-history"}}
+{{range .Work.Reports}}
+<div class="work-report">
+  <div class="work-meta">{{ltime .CreatedAt "md"}} · {{$.Work.Who .CreatedBy}}
+    {{- if and .TaskID (not $.Work.Task)}} · <a href="/work/tasks/{{.TaskID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.TaskTitle}}</a>{{end}}
+    {{- if .ToStatus}} · {{workStatus .FromStatus}} → {{workStatus .ToStatus}}{{end}}</div>
+  {{if .Body}}<div class="md">{{renderContent $.Ctx .Body $.Token}}</div>{{end}}
+</div>
+{{else}}<p class="muted">まだ報告がありません。</p>{{end}}
+{{end}}
+
+{{define "work-artifacts"}}
+{{if .Work.Artifacts}}
+<ul class="work-list">
+  {{range .Work.Artifacts}}
+  <li class="work-task"><div class="work-task-main">
+    {{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer">🔗 {{.Title}}</a>
+    {{else}}<a href="/v1/attachments/{{.AttachmentID}}/content{{if $.Token}}?token={{urlq $.Token}}{{end}}" target="_blank">📄 {{.Title}}</a>{{end}}
+    <div class="work-meta">{{ltime .CreatedAt "md"}} · {{$.Work.Who .CreatedBy}}</div>
+  </div></li>
+  {{end}}
+</ul>
+{{else}}<p class="muted">まだ成果物がありません。</p>{{end}}
+{{end}}
+
+{{define "work-artifact-form"}}
+<details class="work-fold">
+  <summary>成果物を登録</summary>
+  <form class="work-form" onsubmit="return workArtifact(event)">
+    <input type="hidden" name="project_id" value="{{.Work.Project.ProjectID}}">
+    {{with .Work.Task}}<input type="hidden" name="task_id" value="{{.ID}}"><input type="hidden" name="space_id" value="{{.SpaceID}}">
+    {{else}}{{template "work-space" .}}{{end}}
+    <label>名前<input name="title" required maxlength="300"></label>
+    <label>リンク<input name="url" type="url" placeholder="https://…"></label>
+    <label>またはファイル<input name="file" type="file"></label>
+    <button type="submit" class="btn">登録</button>
+    <div class="work-err" hidden></div>
+  </form>
+</details>
+{{end}}
+
+{{define "work-space"}}
+{{if .SpaceOptions}}<label>見える範囲<select name="space_id">{{range .SpaceOptions}}<option value="{{.ID}}"{{if eq .ID "internal"}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>{{end}}
+{{end}}
+
+{{define "work-people"}}<datalist id="work-people">{{range .Work.People}}<option value="{{.}}">{{end}}</datalist>{{end}}
+
+{{define "work-js"}}
+<script>
+// Every write goes to the /v1/work API; the pages have no write route.
+const workToken = {{.Token}};
+async function workCall(method, path, body){
+  const h = workToken ? {'Authorization': 'Bearer ' + workToken} : {};
+  if (!(body instanceof FormData)) { h['Content-Type'] = 'application/json'; body = JSON.stringify(body); }
+  const r = await fetch(path, {method: method, credentials: 'same-origin', headers: h, body: body});
+  const j = await r.json().catch(function(){ return {}; });
+  if (!r.ok) throw new Error((j.error && j.error.message) || ('HTTP ' + r.status));
+  return j;
+}
+function workRun(ev, fn){
+  ev.preventDefault();
+  const f = ev.target, btn = f.querySelector('button[type=submit]'), err = f.querySelector('.work-err');
+  err.hidden = true; btn.disabled = true;
+  fn(f, Object.fromEntries(new FormData(f))).then(function(to){ if (to) location.href = to; else location.reload(); })
+    .catch(function(e){ err.textContent = '保存できませんでした: ' + e.message; err.hidden = false; btn.disabled = false; });
+  return false;
+}
+function workSend(ev, method, path){
+  return workRun(ev, async function(f, d){ await workCall(method, path, d); });
+}
+function workArtifact(ev){
+  return workRun(ev, async function(f, d){
+    const file = f.elements.file.files[0];
+    delete d.file;
+    if (!!file === !!d.url) throw new Error('リンクかファイルのどちらか一つを入れてください');
+    if (file) {
+      const up = new FormData();
+      up.append('project_id', d.project_id); up.append('role', 'deliverable'); up.append('caption', d.title);
+      if (d.space_id) up.append('space_id', d.space_id);
+      up.append('file', file);
+      d.attachment_id = (await workCall('POST', '/v1/attachments', up)).id;
+      delete d.url;
+    }
+    await workCall('POST', '/v1/work/artifacts', d);
+  });
+}
+</script>
+{{end}}

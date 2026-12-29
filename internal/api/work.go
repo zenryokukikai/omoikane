@@ -1,0 +1,187 @@
+package api
+
+import (
+	"net/http"
+	"strconv"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/zenryokukikai/omoikane/internal/auth"
+	"github.com/zenryokukikai/omoikane/internal/secrets"
+	"github.com/zenryokukikai/omoikane/internal/store"
+)
+
+// ----------------------------------------------------------------------
+// /v1/work — tasks, progress reports and artifacts per project.
+// The author of every row is the token's user; the space rules live in
+// the store (hidden = 404).
+// ----------------------------------------------------------------------
+
+func workUser(w http.ResponseWriter, r *http.Request) (string, bool) {
+	tok := auth.FromContext(r.Context())
+	if tok == nil || tok.UserID == "" {
+		writeError(w, http.StatusForbidden, CodeForbidden, "a token bound to a user is required", nil)
+		return "", false
+	}
+	return tok.UserID, true
+}
+
+func workFilter(r *http.Request) store.WorkFilter {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	return store.WorkFilter{ProjectID: q.Get("project_id"), TaskID: q.Get("task_id"),
+		Status: q.Get("status"), Assignee: q.Get("assignee"), Limit: limit}
+}
+
+// workReply writes v, or the store error.
+func workReply(w http.ResponseWriter, status int, v any, err error) {
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, status, v)
+}
+
+func (h *Handler) workOverview(w http.ResponseWriter, r *http.Request) {
+	ps, err := h.Store.ListWorkProjects(httpCtx(r))
+	workReply(w, http.StatusOK, map[string]any{"projects": ps}, err)
+}
+
+func (h *Handler) workProjectGet(w http.ResponseWriter, r *http.Request) {
+	p, err := h.Store.GetWorkProject(httpCtx(r), chi.URLParam(r, "id"))
+	workReply(w, http.StatusOK, p, err)
+}
+
+func (h *Handler) workProjectPut(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		State *string `json:"state"`
+		Goal  *string `json:"goal"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.Goal != nil && h.rejectIfSecrets(w, secrets.Doc{Body: *req.Goal}) {
+		return
+	}
+	id := chi.URLParam(r, "id")
+	if err := h.Store.SetWorkProject(httpCtx(r), id, req.State, req.Goal); err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	p, err := h.Store.GetWorkProject(httpCtx(r), id)
+	workReply(w, http.StatusOK, p, err)
+}
+
+func (h *Handler) workTaskList(w http.ResponseWriter, r *http.Request) {
+	ts, err := h.Store.ListWorkTasks(httpCtx(r), workFilter(r))
+	workReply(w, http.StatusOK, map[string]any{"tasks": ts}, err)
+}
+
+func (h *Handler) workTaskCreate(w http.ResponseWriter, r *http.Request) {
+	uid, ok := workUser(w, r)
+	if !ok {
+		return
+	}
+	var t store.WorkTask
+	if !decodeJSON(w, r, &t) || h.rejectIfSecrets(w, secrets.Doc{Title: t.Title, Body: t.Description, Symptom: t.StatusNote}) {
+		return
+	}
+	t.CreatedBy = uid
+	out, err := h.Store.CreateWorkTask(httpCtx(r), &t)
+	workReply(w, http.StatusCreated, out, err)
+}
+
+// workTaskGet returns the task with its reports and artifacts.
+func (h *Handler) workTaskGet(w http.ResponseWriter, r *http.Request) {
+	ctx, id := httpCtx(r), chi.URLParam(r, "id")
+	t, err := h.Store.GetWorkTask(ctx, id)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	reports, err := h.Store.ListWorkReports(ctx, store.WorkFilter{TaskID: id})
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	arts, err := h.Store.ListWorkArtifacts(ctx, store.WorkFilter{TaskID: id})
+	workReply(w, http.StatusOK, map[string]any{"task": t, "reports": reports, "artifacts": arts}, err)
+}
+
+func (h *Handler) workTaskPatch(w http.ResponseWriter, r *http.Request) {
+	uid, ok := workUser(w, r)
+	if !ok {
+		return
+	}
+	var p store.WorkTaskPatch
+	if !decodeJSON(w, r, &p) {
+		return
+	}
+	val := func(s *string) string {
+		if s == nil {
+			return ""
+		}
+		return *s
+	}
+	if h.rejectIfSecrets(w, secrets.Doc{Title: val(p.Title), Body: val(p.Description), Symptom: val(p.StatusNote), Resolution: p.Report}) {
+		return
+	}
+	t, err := h.Store.UpdateWorkTask(httpCtx(r), chi.URLParam(r, "id"), uid, p)
+	workReply(w, http.StatusOK, t, err)
+}
+
+func (h *Handler) workReportList(w http.ResponseWriter, r *http.Request) {
+	rs, err := h.Store.ListWorkReports(httpCtx(r), workFilter(r))
+	workReply(w, http.StatusOK, map[string]any{"reports": rs}, err)
+}
+
+func (h *Handler) workReportCreate(w http.ResponseWriter, r *http.Request) {
+	uid, ok := workUser(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		ProjectID string `json:"project_id"`
+		TaskID    string `json:"task_id"`
+		SpaceID   string `json:"space_id"`
+		Body      string `json:"body"`
+	}
+	if !decodeJSON(w, r, &req) || h.rejectIfSecrets(w, secrets.Doc{Body: req.Body}) {
+		return
+	}
+	rep := &store.WorkReport{ProjectID: req.ProjectID, TaskID: req.TaskID, SpaceID: req.SpaceID, Body: req.Body, CreatedBy: uid}
+	err := h.Store.AddWorkReport(httpCtx(r), rep)
+	workReply(w, http.StatusCreated, rep, err)
+}
+
+func (h *Handler) workArtifactList(w http.ResponseWriter, r *http.Request) {
+	as, err := h.Store.ListWorkArtifacts(httpCtx(r), workFilter(r))
+	workReply(w, http.StatusOK, map[string]any{"artifacts": as}, err)
+}
+
+func (h *Handler) workArtifactCreate(w http.ResponseWriter, r *http.Request) {
+	uid, ok := workUser(w, r)
+	if !ok {
+		return
+	}
+	var a store.WorkArtifact
+	if !decodeJSON(w, r, &a) || h.rejectIfSecrets(w, secrets.Doc{Title: a.Title, Body: a.URL}) {
+		return
+	}
+	a.CreatedBy = uid
+	err := h.Store.AddWorkArtifact(httpCtx(r), &a)
+	workReply(w, http.StatusCreated, &a, err)
+}
+
+func (h *Handler) workArtifactGet(w http.ResponseWriter, r *http.Request) {
+	a, err := h.Store.GetWorkArtifact(httpCtx(r), chi.URLParam(r, "id"))
+	workReply(w, http.StatusOK, a, err)
+}
+
+func (h *Handler) workArtifactDelete(w http.ResponseWriter, r *http.Request) {
+	if err := h.Store.DeleteWorkArtifact(httpCtx(r), chi.URLParam(r, "id")); err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

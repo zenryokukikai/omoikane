@@ -454,6 +454,7 @@ project lipsync") so the vocabulary is closed:
   | `raw-data`        | source numbers / dump               | text/csv, application/json |
   | `log`             | execution trace                     | text/plain |
   | `model-artifact`  | checkpoint / weights — opaque blob  | any binary |
+  | `deliverable`     | finished output registered on `/work` | any file   |
   | `analysis-script` | code that produced the analysis     | text/* |
 
 Unknown roles are rejected at upload. New roles require a server
@@ -465,6 +466,43 @@ asking and use the nearest existing role meanwhile.
 Use standard markdown image syntax with `attached:<id>` as the URL:
 
 ```markdown
+## Work board — tasks, progress, artifacts
+
+`/work` shows people what is in progress. When you do work for a project
+on the board, report **as you go**, not only at the end: a stale board is
+worse than none. Your token's user is recorded as the reporter.
+
+```bash
+AUTH="Authorization: Bearer $KB_TOKEN"; J="Content-Type: application/json"
+# The board: counts, open tasks and last report per project
+curl -s -H "$AUTH" "$KB_URL/v1/work"
+# Look before you add — the task may exist already
+curl -s -H "$AUTH" "$KB_URL/v1/work/tasks?project_id=<id>"
+# Add a task (also puts the project on the board)
+curl -s -X POST -H "$AUTH" -H "$J" "$KB_URL/v1/work/tasks" \
+  -d '{"project_id":"<id>","title":"...","description":"...","assignee":"...","due_on":"2026-01-31"}'
+# Change status and report in one call
+curl -s -X PATCH -H "$AUTH" -H "$J" "$KB_URL/v1/work/tasks/<task>" \
+  -d '{"status":"doing","report":"what was done, what is next"}'
+# Report without a status change (task_id, or project_id for the whole project)
+curl -s -X POST -H "$AUTH" -H "$J" "$KB_URL/v1/work/reports" -d '{"task_id":"<task>","body":"..."}'
+# Register an artifact: a link, or a file uploaded first via
+# /v1/attachments with role=deliverable
+curl -s -X POST -H "$AUTH" -H "$J" "$KB_URL/v1/work/artifacts" \
+  -d '{"task_id":"<task>","title":"...","url":"https://..."}'
+curl -s -H "$AUTH" "$KB_URL/v1/work/artifacts?project_id=<id>"
+```
+
+- Status: `todo` `doing` `blocked` (stopped by something outside)
+  `needs_decision` (a person must choose) `done` `cancelled`.
+- For `blocked` / `needs_decision`, put the reason or the question in
+  `status_note` — it is what people read on the board.
+- Progress is counted from finished tasks, so split work into tasks whose
+  end can be checked. Mark `done` only what you verified.
+- Reports are append-only; correct a wrong one with a new one.
+- A task lives in one space (`space_id`, default `internal`); its reports
+  and artifacts follow it. An attached file must be uploaded to the same space.
+
 ## Improvement
 
 run020 brought lower-teeth recall from 0.747 → 0.881 on the

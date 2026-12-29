@@ -105,6 +105,7 @@ type dashLeakFixture struct {
 	useCaseID    string
 	attachmentID string
 	talkThreadID string
+	workTaskID   string
 }
 
 func newDashLeakFixture(t *testing.T) (*dashLeakFixture, *httptest.Server) {
@@ -307,8 +308,22 @@ func newDashLeakFixture(t *testing.T) (*dashLeakFixture, *httptest.Server) {
 	h.Mount(rt)
 	srv := httptest.NewServer(rt)
 	t.Cleanup(srv.Close)
+	// Work tracking: task, report and artifact in the space.
+	wt, err := st.CreateWorkTask(ctx, &store.WorkTask{ProjectID: "p-leak", SpaceID: sp.ID, CreatedBy: "u-member",
+		Title: dashLeakMarker + " work task", Status: store.WorkBlocked, StatusNote: dashLeakMarker + " work note"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddWorkReport(ctx, &store.WorkReport{TaskID: wt.ID, Body: dashLeakMarker + " work report", CreatedBy: "u-member"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddWorkArtifact(ctx, &store.WorkArtifact{TaskID: wt.ID, Title: dashLeakMarker + " work artifact",
+		URL: "https://example.com/x", CreatedBy: "u-member"}); err != nil {
+		t.Fatal(err)
+	}
 	return &dashLeakFixture{
-		st: st, memberTok: memberTok, outsiderTok: outsiderTok, adminTok: adminTok,
+		workTaskID: wt.ID,
+		st:         st, memberTok: memberTok, outsiderTok: outsiderTok, adminTok: adminTok,
 		spaceID: sp.ID, secretID: secretID, internalID: internalID,
 		situationID: sitID, clusterID: clusterID, nodeID: nodeID,
 		useCaseID: uc.ID, attachmentID: att.ID,
@@ -407,6 +422,9 @@ func dashLeakRows() []dashLeakRow {
 		// member IS the owner and gets the marker-carrying image bytes.
 		{name: "librarian icon (owner-only, uniform 404)", path: "/librarian-icon/{member}",
 			outsiderStatus: 404, memberSees: true},
+		{name: "work board", path: "/work", outsiderStatus: 200, memberSees: true},
+		{name: "work project page", path: "/work/{project}", outsiderStatus: 200, memberSees: true},
+		{name: "work task page", path: "/work/tasks/{worktask}", outsiderStatus: 404, memberSees: true},
 	}
 }
 
@@ -422,6 +440,7 @@ func (f *dashLeakFixture) expand(p string) string {
 		"{node}", f.nodeID,
 		"{usecase}", f.useCaseID,
 		"{talkthread}", f.talkThreadID,
+		"{worktask}", f.workTaskID,
 	).Replace(p)
 }
 

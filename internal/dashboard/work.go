@@ -1,0 +1,217 @@
+package dashboard
+
+// /work — what is in progress and how far along (migration 041).
+//
+//	/work             board: waiting for a decision, stopped, per project
+//	/work/{id}        one project: tasks, report history, artifacts
+//	/work/tasks/{id}  one task: report, edit, history, artifacts
+//
+// The pages only read. Every write is a fetch to /v1/work with the
+// session cookie, so authorization, spaces and the secrets scan stay in
+// the one API path (same as /entries/new).
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/zenryokukikai/omoikane/internal/store"
+)
+
+// workView is what the /work templates read.
+type workView struct {
+	Active   []*store.WorkProject
+	Finished []*store.WorkProject
+	Decision []*store.WorkTask // needs_decision, across active projects
+	Blocked  []*store.WorkTask
+	OffBoard []*store.Project // existing projects not on the board
+
+	Project   *store.WorkProject
+	Tasks     []*store.WorkTask // finished and cancelled ones (Open is in Project)
+	Task      *store.WorkTask
+	Reports   []*store.WorkReport
+	Artifacts []*store.WorkArtifact
+
+	projectNames map[string]string
+	userNames    map[string]string
+	People       []string // assignee suggestions
+}
+
+// Who resolves a user id to its display name; anything else is shown as is.
+func (v *workView) Who(id string) string {
+	if n := v.userNames[id]; n != "" {
+		return n
+	}
+	return id
+}
+
+// ProjectName labels a task on the cross-project lists.
+func (v *workView) ProjectName(id string) string { return v.projectNames[id] }
+
+func workStatusLabel(s string) string {
+	switch s {
+	case store.WorkTodo:
+		return "これから"
+	case store.WorkDoing:
+		return "進行中"
+	case store.WorkBlocked:
+		return "停止中"
+	case store.WorkNeedsDecision:
+		return "判断待ち"
+	case store.WorkDone:
+		return "完了"
+	case store.WorkCancelled:
+		return "取りやめ"
+	}
+	return s
+}
+
+// ago is the age of a record, so work nobody has reported on for weeks
+// does not look current.
+func ago(t time.Time) string {
+	d := time.Since(t)
+	switch {
+	case d < time.Minute:
+		return "たった今"
+	case d < time.Hour:
+		return fmt.Sprintf("%d分前", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%d時間前", int(d.Hours()))
+	}
+	return fmt.Sprintf("%d日前", int(d.Hours()/24))
+}
+
+func (h *Handler) newWorkView(ctx context.Context) (*workView, error) {
+	v := &workView{projectNames: map[string]string{}, userNames: map[string]string{}}
+	users, err := h.Store.ListUsers(ctx, "", 500)
+	if err != nil {
+		return nil, err
+	}
+	for _, u := range users {
+		v.userNames[u.ID] = u.Name
+		v.People = append(v.People, u.Name)
+	}
+	return v, nil
+}
+
+// workFail maps a store error to the page: hidden or missing = 404.
+func workFail(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	http.Error(w, "internal error", http.StatusInternalServerError)
+}
+
+func (h *Handler) renderWork(w http.ResponseWriter, r *http.Request, page, title string, v *workView) {
+	pc := h.renderCtx(r)
+	pc.Title = "omoikane — " + title
+	pc.Work = v
+	pc.SpaceOptions = h.spaceOptions(r.Context(), pc.Me)
+	h.render(w, page, pc)
+}
+
+func (h *Handler) workPage(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	v, err := h.newWorkView(ctx)
+	if err != nil {
+		workFail(w, r, err)
+		return
+	}
+	board, err := h.Store.ListWorkProjects(ctx)
+	if err != nil {
+		workFail(w, r, err)
+		return
+	}
+	onBoard := map[string]bool{}
+	for _, p := range board {
+		onBoard[p.ProjectID] = true
+		v.projectNames[p.ProjectID] = p.Name
+		if p.State == "done" {
+			v.Finished = append(v.Finished, p)
+			continue
+		}
+		v.Active = append(v.Active, p)
+		for _, t := range p.Open {
+			switch t.Status {
+			case store.WorkNeedsDecision:
+				v.Decision = append(v.Decision, t)
+			case store.WorkBlocked:
+				v.Blocked = append(v.Blocked, t)
+			}
+		}
+	}
+	all, err := h.Store.ListProjects(ctx)
+	if err != nil {
+		workFail(w, r, err)
+		return
+	}
+	for _, p := range all {
+		if !onBoard[p.ID] {
+			v.OffBoard = append(v.OffBoard, p)
+		}
+	}
+	h.renderWork(w, r, "work", "仕事", v)
+}
+
+// loadWork fills the reports and artifacts shared by both detail pages.
+func (h *Handler) loadWork(ctx context.Context, f store.WorkFilter) (v *workView, err error) {
+	if v, err = h.newWorkView(ctx); err != nil {
+		return nil, err
+	}
+	if v.Reports, err = h.Store.ListWorkReports(ctx, f); err != nil {
+		return nil, err
+	}
+	v.Artifacts, err = h.Store.ListWorkArtifacts(ctx, f)
+	return v, err
+}
+
+func (h *Handler) workProjectPage(w http.ResponseWriter, r *http.Request) {
+	ctx, id := r.Context(), chi.URLParam(r, "id")
+	p, err := h.Store.GetWorkProject(ctx, id)
+	if err != nil {
+		workFail(w, r, err)
+		return
+	}
+	v, err := h.loadWork(ctx, store.WorkFilter{ProjectID: id, Limit: 100})
+	if err != nil {
+		workFail(w, r, err)
+		return
+	}
+	v.Project = p
+	tasks, err := h.Store.ListWorkTasks(ctx, store.WorkFilter{ProjectID: id})
+	if err != nil {
+		workFail(w, r, err)
+		return
+	}
+	for _, t := range tasks {
+		if t.Status == store.WorkDone || t.Status == store.WorkCancelled {
+			v.Tasks = append(v.Tasks, t)
+		}
+	}
+	h.renderWork(w, r, "work_project", p.Name, v)
+}
+
+func (h *Handler) workTaskPage(w http.ResponseWriter, r *http.Request) {
+	ctx, id := r.Context(), chi.URLParam(r, "id")
+	t, err := h.Store.GetWorkTask(ctx, id)
+	if err != nil {
+		workFail(w, r, err)
+		return
+	}
+	v, err := h.loadWork(ctx, store.WorkFilter{TaskID: id})
+	if err != nil {
+		workFail(w, r, err)
+		return
+	}
+	v.Task = t
+	if v.Project, err = h.Store.GetWorkProject(ctx, t.ProjectID); err != nil {
+		workFail(w, r, err)
+		return
+	}
+	h.renderWork(w, r, "work_task", t.Title, v)
+}

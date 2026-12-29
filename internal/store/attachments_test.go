@@ -226,7 +226,7 @@ func TestAttachmentRoleVocabStable(t *testing.T) {
 	got := AttachmentRoleVocab()
 	want := []string{
 		"after", "analysis-script", "before", "best-case", "chart",
-		"log", "model-artifact", "raw-data", "sample-input",
+		"deliverable", "log", "model-artifact", "raw-data", "sample-input",
 		"sample-output", "screenshot", "worst-case",
 	}
 	if len(got) != len(want) {

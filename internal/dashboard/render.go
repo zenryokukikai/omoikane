@@ -97,6 +97,17 @@ func newFromFS(s *store.Store, open bool, fsys fs.FS) (*Handler, error) {
 		"searchTypes":    searchTypes,
 		"relLabel":       relLabel,
 		"activityTabs":   activityTabList,
+		"workStatus":     workStatusLabel,
+		"workStatuses":   func() []string { return store.WorkStatuses },
+		"ago":            ago,
+		// dict passes more than one value to a shared sub-template.
+		"dict": func(kv ...any) map[string]any {
+			m := map[string]any{}
+			for i := 0; i+1 < len(kv); i += 2 {
+				m[kv[i].(string)] = kv[i+1]
+			}
+			return m
+		},
 		"activityTeaser": activityTeaser,
 		// appVersion lets layout.html's footer show the running version
 		// on every page without threading it through each handler's data.
@@ -141,7 +152,8 @@ func newFromFS(s *store.Store, open bool, fsys fs.FS) (*Handler, error) {
 		"review_queue", "clusters", "cluster", "situations", "situation",
 		"browse", "browse_node", "index", "lookup", "use_case", "entries", "entry_new",
 		"chat_threads", "chat_thread", "talk", "bookmarks", "directives", "login", "claim", "agents", "profile",
-		"members", "member_claim", "admin_spaces", "my_librarian"} {
+		"members", "member_claim", "admin_spaces", "my_librarian",
+		"work", "work_project", "work_task"} {
 		t, err := template.New(name).Funcs(funcs).ParseFS(fsys,
 			"templates/layout.html",
 			"templates/"+name+".html")

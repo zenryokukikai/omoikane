@@ -113,6 +113,10 @@ type leakFixture struct {
 	talkThreadID  string // u-member's intent=talk thread (title + message carry marker)
 	coordThreadID string // shared non-talk thread (neutral; everyone sees it)
 	taskID        string // PENDING librarian_task in the space (title carries marker)
+
+	// Work tracking: a task and an artifact in the space.
+	workTaskID     string
+	workArtifactID string
 }
 
 func newLeakFixture(t *testing.T) *leakFixture {
@@ -404,7 +408,9 @@ func newLeakFixture(t *testing.T) *leakFixture {
 		t.Fatal(err)
 	}
 
+	workTaskID, workArtifactID := plantWork(t, st, sp.ID)
 	return &leakFixture{
+		workTaskID: workTaskID, workArtifactID: workArtifactID,
 		base: base, memberTok: memberTok, outsiderTok: outsiderTok,
 		adminTok: adminTok, st: st,
 		spaceID: sp.ID, groupID: g.ID, secretID: secretID, internalID: internalID,
@@ -455,6 +461,9 @@ func (f *leakFixture) expand(p string) string {
 		"{talkthread}", f.talkThreadID,
 		"{coordthread}", f.coordThreadID,
 		"{task}", f.taskID,
+		"{project}", "p-leak",
+		"{worktask}", f.workTaskID,
+		"{workartifact}", f.workArtifactID,
 	)
 	return f.base + r.Replace(p)
 }
@@ -464,7 +473,7 @@ func (f *leakFixture) expand(p string) string {
 // global) and the completeness guard in space_leak_guard_test.go checks
 // the same union against the chi router's registered routes.
 func leakCaseTables() [][]leakRow {
-	return [][]leakRow{leakCasesEntries, leakCasesAggregates, leakCasesThreads}
+	return [][]leakRow{leakCasesEntries, leakCasesAggregates, leakCasesThreads, leakCasesWork}
 }
 
 func leakMatrixRows() []leakRow {
@@ -489,6 +498,8 @@ func (f *leakFixture) expandBody(body any) any {
 		"{usecaseid}", f.useCaseID,
 		"{talkthreadid}", f.talkThreadID,
 		"{coordthreadid}", f.coordThreadID,
+		"{worktaskid}", f.workTaskID,
+		"{attachmentid}", f.attachmentID,
 	)
 	for k, v := range m {
 		switch vv := v.(type) {

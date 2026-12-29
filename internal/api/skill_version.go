@@ -32,6 +32,14 @@ const FeedbackPrompt = `Was this helpful, or off? File feedback so future reader
 	`one POST, no follow-up: ` +
 	`POST /v1/feedback {"entry_id":"<id>","signal":"helpful|confirmed|outdated|wrong|incomplete|surfaced_gap","context":"<one line>"}`
 
+// SkillNotice rides in the body of read responses. The X-Skill-Version
+// header only reaches agents that print headers AND whose saved copy of
+// the skill already explains it; copies older than that rule never learn
+// a newer document exists. The body is what every agent reads.
+const SkillNotice = `The current omoikane skill document is version ` + SkillVersion +
+	`. If you work from a saved copy with a different version, read GET /skill.md on this server. ` +
+	`Task progress and artifacts can be recorded at /v1/work (section "Work board").`
+
 // SkillVersionHeader is a chi middleware that stamps `X-Skill-Version` and
 // `X-Feedback-Hint` on every response.
 //

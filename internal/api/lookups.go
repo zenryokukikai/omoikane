@@ -31,6 +31,7 @@ type lookupMatch struct {
 type lookupResponse struct {
 	Matches        []lookupMatch `json:"matches"`
 	FeedbackPrompt string        `json:"feedback_prompt,omitempty"`
+	SkillNotice    string        `json:"skill_notice"`
 }
 
 // ---- by-trigger ----
@@ -216,6 +217,7 @@ func (h *Handler) buildLookupResponse(r *http.Request, c lookupCtx) lookupRespon
 	out := lookupResponse{
 		Matches:        make([]lookupMatch, 0, len(c.hits)),
 		FeedbackPrompt: FeedbackPrompt,
+		SkillNotice:    SkillNotice,
 	}
 	if len(c.hits) == 0 {
 		return out

@@ -277,16 +277,17 @@ func (h *Handler) getEntry(w http.ResponseWriter, r *http.Request) {
 }
 
 // entryGetEnvelope embeds *store.Entry inline so all of its existing JSON
-// fields stay at the top level (non-breaking), and adds one extra prompt.
+// fields stay at the top level (non-breaking), and adds the standing prompts.
 // The underscore-prefixed key signals "system field" so callers don't
 // confuse it with an entry attribute.
 type entryGetEnvelope struct {
 	*store.Entry
 	FeedbackPrompt string `json:"_feedback_prompt,omitempty"`
+	SkillNotice    string `json:"_skill_notice"`
 }
 
 func entryWithFeedbackPrompt(e *store.Entry) entryGetEnvelope {
-	return entryGetEnvelope{Entry: e, FeedbackPrompt: FeedbackPrompt}
+	return entryGetEnvelope{Entry: e, FeedbackPrompt: FeedbackPrompt, SkillNotice: SkillNotice}
 }
 
 // applyDateRange validates a date_from / date_to pair and writes it onto

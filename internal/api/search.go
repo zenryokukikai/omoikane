@@ -197,7 +197,8 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
 		// `match` is deliberately its own field: `mode` already means the
 		// search strategy (fts / reasoning) and `view` the projection.
 		// Overloading one of them would give the same knob two meanings.
-		"match": match,
+		"match":        match,
+		"skill_notice": SkillNotice,
 	}
 	if req.View == ViewIndex {
 		resp["results"] = indexHits(results)

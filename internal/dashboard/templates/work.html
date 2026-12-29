@@ -1,0 +1,93 @@
+{{define "content"}}
+<h1>仕事</h1>
+
+{{if .Work.Decision}}
+<h2>判断待ち</h2>
+<ul class="work-list">{{range .Work.Decision}}
+  <li class="work-task"><div class="work-task-main">
+    <a href="/work/tasks/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Title}}</a>
+    {{if .StatusNote}}<div class="work-note">{{.StatusNote}}</div>{{end}}
+    <div class="work-meta">{{$.Work.ProjectName .ProjectID}} · {{ago .UpdatedAt}}</div>
+  </div></li>{{end}}
+</ul>
+{{end}}
+
+{{if .Work.Blocked}}
+<h2>停止中</h2>
+<ul class="work-list">{{range .Work.Blocked}}
+  <li class="work-task"><div class="work-task-main">
+    <a href="/work/tasks/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Title}}</a>
+    {{if .StatusNote}}<div class="work-note">{{.StatusNote}}</div>{{end}}
+    <div class="work-meta">{{$.Work.ProjectName .ProjectID}} · {{ago .UpdatedAt}}</div>
+  </div></li>{{end}}
+</ul>
+{{end}}
+
+<h2>プロジェクト</h2>
+{{range .Work.Active}}
+<section class="work-card">
+  <h3><a href="/work/{{.ProjectID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Name}}</a></h3>
+  {{if .Goal}}<div class="work-goal">{{.Goal}}</div>{{end}}
+  {{template "work-count" .}}
+  {{range .Open}}{{if eq .Status "doing"}}
+  <div class="work-task"><span class="work-st work-st-doing">進行中</span><div class="work-task-main">
+    <a href="/work/tasks/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Title}}</a>
+    <div class="work-meta">{{if .Assignee}}{{$.Work.Who .Assignee}} · {{end}}{{ago .UpdatedAt}}</div>
+  </div></div>
+  {{end}}{{end}}
+  {{with .LastReport}}<div class="work-last"><span class="work-meta">最後の報告 {{ago .CreatedAt}} · {{$.Work.Who .CreatedBy}}</span><br>
+    {{- if .Body}}{{trunc .Body 140}}{{else}}{{.TaskTitle}}: {{workStatus .FromStatus}} → {{workStatus .ToStatus}}{{end}}</div>
+  {{else}}{{with .LastActivityAt}}<div class="work-last work-meta">最後の更新 {{ago .}}(報告はまだありません)</div>{{end}}{{end}}
+</section>
+{{else}}
+<div class="empty">進行中のプロジェクトはありません。</div>
+{{end}}
+
+{{if .Work.OffBoard}}
+<details class="work-fold">
+  <summary>プロジェクトをここに出す</summary>
+  <form class="work-form" onsubmit="return workBoard(event)">
+    <label>プロジェクト<select name="id">{{range .Work.OffBoard}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
+    <label>どうなったら完了か<textarea name="goal" rows="2"></textarea></label>
+    <button type="submit" class="btn">追加</button>
+    <div class="work-err" hidden></div>
+  </form>
+</details>
+{{end}}
+
+<details class="work-fold">
+  <summary>新しいプロジェクトを作る</summary>
+  <form class="work-form" onsubmit="return workNew(event)">
+    <label>名前<input name="name" required maxlength="200"></label>
+    <label>ID(半角英数字とハイフン)<input name="id" required pattern="[a-z0-9][a-z0-9\-]*" maxlength="60" autocapitalize="off"></label>
+    <label>どうなったら完了か<textarea name="goal" rows="2"></textarea></label>
+    <button type="submit" class="btn">作る</button>
+    <div class="work-err" hidden></div>
+  </form>
+</details>
+
+{{if .Work.Finished}}
+<details class="work-fold">
+  <summary>終わったプロジェクト({{len .Work.Finished}})</summary>
+  <ul class="work-list">{{range .Work.Finished}}
+    <li class="work-task"><div class="work-task-main"><a href="/work/{{.ProjectID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Name}}</a>
+      <div class="work-meta">完了 {{.Done}} / 全 {{.Total}} 件</div></div></li>{{end}}
+  </ul>
+</details>
+{{end}}
+
+{{template "work-js" .}}
+<script>
+function workBoard(ev){
+  return workRun(ev, async function(f, d){
+    await workCall('PUT', '/v1/work/projects/' + encodeURIComponent(d.id), {goal: d.goal, state: 'active'});
+  });
+}
+function workNew(ev){
+  return workRun(ev, async function(f, d){
+    await workCall('POST', '/v1/projects', {id: d.id, name: d.name});
+    await workCall('PUT', '/v1/work/projects/' + encodeURIComponent(d.id), {goal: d.goal});
+  });
+}
+</script>
+{{end}}

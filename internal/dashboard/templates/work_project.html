@@ -1,0 +1,68 @@
+{{define "content"}}
+<nav class="subnav"><a href="/work{{if .Token}}?token={{urlq .Token}}{{end}}">仕事</a>
+  · <a href="/projects/{{.Work.Project.ProjectID}}{{if .Token}}?token={{urlq .Token}}{{end}}">このプロジェクトの知見</a></nav>
+<h1>{{.Work.Project.Name}}</h1>
+{{if eq .Work.Project.State "done"}}<p><span class="work-st work-st-done">完了</span></p>{{end}}
+{{if .Work.Project.Goal}}<div class="work-goal">{{.Work.Project.Goal}}</div>{{end}}
+{{template "work-count" .Work.Project}}
+{{with .Work.Project.LastActivityAt}}<p class="work-meta">最後の動き {{ago .}}</p>{{end}}
+
+<h2>タスク</h2>
+<ul class="work-list">{{range .Work.Project.Open}}{{template "work-row" (dict "T" . "C" $)}}{{end}}</ul>
+<details class="work-fold">
+  <summary>タスクを追加</summary>
+  <form class="work-form" onsubmit="return workSend(event, 'POST', '/v1/work/tasks')">
+    <input type="hidden" name="project_id" value="{{.Work.Project.ProjectID}}">
+    <label>やること<input name="title" required maxlength="300"></label>
+    <label>くわしく<textarea name="description" rows="3"></textarea></label>
+    <label>担当<input name="assignee" list="work-people"></label>
+    <label>期限<input name="due_on" type="date"></label>
+    {{template "work-space" .}}
+    <button type="submit" class="btn">追加</button>
+    <div class="work-err" hidden></div>
+  </form>
+</details>
+{{if .Work.Tasks}}
+<details class="work-fold">
+  <summary>完了・取りやめ({{len .Work.Tasks}})</summary>
+  <ul class="work-list">{{range .Work.Tasks}}{{template "work-row" (dict "T" . "C" $)}}{{end}}</ul>
+</details>
+{{end}}
+
+<h2>成果物</h2>
+{{template "work-artifacts" .}}
+{{template "work-artifact-form" .}}
+
+<h2>報告</h2>
+<details class="work-fold">
+  <summary>プロジェクト全体について報告</summary>
+  <form class="work-form" onsubmit="return workSend(event, 'POST', '/v1/work/reports')">
+    <input type="hidden" name="project_id" value="{{.Work.Project.ProjectID}}">
+    <label>内容<textarea name="body" rows="4" required></textarea></label>
+    {{template "work-space" .}}
+    <button type="submit" class="btn">報告</button>
+    <div class="work-err" hidden></div>
+  </form>
+</details>
+{{template "work-history" .}}
+
+<details class="work-fold">
+  <summary>プロジェクトの設定</summary>
+  <form class="work-form" onsubmit="return workSend(event, 'PUT', '/v1/work/projects/' + encodeURIComponent({{.Work.Project.ProjectID}}))">
+    <label>どうなったら完了か<textarea name="goal" rows="2">{{.Work.Project.Goal}}</textarea></label>
+    <label>状態<select name="state"><option value="active">進行中</option><option value="done"{{if eq .Work.Project.State "done"}} selected{{end}}>完了</option></select></label>
+    <button type="submit" class="btn">保存</button>
+    <div class="work-err" hidden></div>
+  </form>
+</details>
+{{template "work-people" .}}
+{{template "work-js" .}}
+{{end}}
+
+{{define "work-row"}}
+<li class="work-task"><span class="work-st work-st-{{.T.Status}}">{{workStatus .T.Status}}</span><div class="work-task-main">
+  <a href="/work/tasks/{{.T.ID}}{{if .C.Token}}?token={{urlq .C.Token}}{{end}}">{{.T.Title}}</a>
+  {{if .T.StatusNote}}<div class="work-note">{{.T.StatusNote}}</div>{{end}}
+  <div class="work-meta">{{if .T.Assignee}}{{.C.Work.Who .T.Assignee}} · {{end}}{{if .T.DueOn}}期限 {{.T.DueOn}} · {{end}}{{ago .T.UpdatedAt}}</div>
+</div></li>
+{{end}}

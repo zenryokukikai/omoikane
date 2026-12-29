@@ -344,6 +344,24 @@ func (h *Handler) Mount(r chi.Router) {
 			r.With(auth.RequireScope("write")).Post("/entries/{id}/release", h.releaseOpenWork)
 			r.With(auth.RequireScope("write")).Post("/entries/{id}/mark_merged", h.mergeOpenWork)
 
+			// Work tracking: tasks, progress reports, artifacts per project.
+			r.Route("/work", func(r chi.Router) {
+				read, write := auth.RequireScope("read"), auth.RequireScope("write")
+				r.With(read).Get("/", h.workOverview)
+				r.With(read).Get("/projects/{id}", h.workProjectGet)
+				r.With(write).Put("/projects/{id}", h.workProjectPut)
+				r.With(read).Get("/tasks", h.workTaskList)
+				r.With(write).Post("/tasks", h.workTaskCreate)
+				r.With(read).Get("/tasks/{id}", h.workTaskGet)
+				r.With(write).Patch("/tasks/{id}", h.workTaskPatch)
+				r.With(read).Get("/reports", h.workReportList)
+				r.With(write).Post("/reports", h.workReportCreate)
+				r.With(read).Get("/artifacts", h.workArtifactList)
+				r.With(write).Post("/artifacts", h.workArtifactCreate)
+				r.With(read).Get("/artifacts/{id}", h.workArtifactGet)
+				r.With(write).Delete("/artifacts/{id}", h.workArtifactDelete)
+			})
+
 			// Phase 7 — admin: backup, dead-pool, LLM usage, coverage
 			r.Route("/admin", func(r chi.Router) {
 				r.Use(auth.RequireScope("admin"))

@@ -13,6 +13,7 @@
        ops/admin page still exists; they live in the one ⚙ 運用 menu. */}}
   <a href="/{{if .Token}}?token={{urlq .Token}}{{end}}" class="brand">omoikane</a>
   <nav class="nav-main">
+    <a href="/{{if .Token}}?token={{urlq .Token}}{{end}}" title="判断待ち、止まっている仕事、全プロジェクトの状況">🧭 全体</a>
     <a href="/search{{if .Token}}?token={{urlq .Token}}{{end}}">🔎 探す</a>
     <a href="{{.AskURL ""}}" title="ナレッジベースを調べて答えます">{{if .NavLibrarian}}{{with .LibrarianIconURL .NavLibrarian}}<img class="nav-libicon" src="{{.}}" alt="">{{else}}{{$.NavLibrarian.IconText}}{{end}}{{else}}💬{{end}} {{.AskName}}に聞く</a>
     <a href="/work{{if .Token}}?token={{urlq .Token}}{{end}}" title="いま動いている仕事と進み具合">📋 仕事</a>
@@ -121,8 +122,9 @@
 {{end}}
 
 {{define "work-tabs"}}
-<nav class="work-tabs"><a href="/work{{if $.Token}}?token={{urlq $.Token}}{{end}}"{{if not .Work.Stats.Page}} aria-current="page"{{end}}>いまの仕事</a>
-  <a href="/work-stats{{if $.Token}}?token={{urlq $.Token}}{{end}}"{{if .Work.Stats.Page}} aria-current="page"{{end}}>推移と集計</a></nav>
+<nav class="work-tabs"><a href="/work{{if $.Token}}?token={{urlq $.Token}}{{end}}"{{if not (or .Work.Tab (and .Work.Stats .Work.Stats.Page))}} aria-current="page"{{end}}>いまの仕事</a>
+  <a href="/work-decisions{{if $.Token}}?token={{urlq $.Token}}{{end}}"{{if .Work.Tab}} aria-current="page"{{end}}>決めたこと</a>
+  <a href="/work-stats{{if $.Token}}?token={{urlq $.Token}}{{end}}"{{if and .Work.Stats .Work.Stats.Page}} aria-current="page"{{end}}>推移と集計</a></nav>
 {{end}}
 
 {{/* where a task stands: "now" and "next" of its last report */}}
@@ -161,15 +163,74 @@
 {{end}}
 
 {{define "work-answer-form"}}
-<form class="work-form" onsubmit="return workSend(event, 'POST', '/v1/work/tasks/' + {{.ID}} + '/answer')">
+<form class="work-form" onsubmit="return workAnswer(event, {{.ID}})">
   <input type="hidden" name="question" value="{{.StatusNote}}">
-  <label>回答<textarea name="answer" rows="3" required></textarea></label>
+  {{with .Decision}}
+  <fieldset class="work-options">{{$rec := .Recommend}}{{range .Options}}
+    <label class="work-option"><input type="radio" name="choice" value="{{.Label}}"><span><b>{{.Label}}</b>{{if eq .Label $rec}} <span class="work-st work-st-doing">おすすめ</span>{{end}}<br>{{.Effect}}</span></label>{{end}}
+    <label class="work-option"><input type="radio" name="choice" value=""><span><b>どれでもない</b><br>下に書く</span></label>
+  </fieldset>
+  <label>補足(任意)<textarea name="answer" rows="2"></textarea></label>
+  {{else}}<label>回答<textarea name="answer" rows="3"></textarea></label>{{end}}
   <button type="submit" class="btn">回答を送る</button>
   <div class="work-err" hidden></div>
 </form>
 {{end}}
 
 {{/* the receipt is the agent's own acknowledgement, not our sending */}}
+{{define "work-brief"}}{{/* what the person needs besides the options */}}
+<dl class="work-prog">
+  <dt>おすすめ</dt><dd>{{.D.Recommend}}</dd>
+  <dt>その理由</dt><dd class="md">{{renderContent .C.Ctx .D.Reason .C.Token}}</dd>
+  <dt>決めないと</dt><dd class="md">{{renderContent .C.Ctx .D.IfUndecided .C.Token}}</dd>
+  <dt>いつまでに</dt><dd>{{if eq .D.NeededBy "none"}}期限なし{{else}}{{.D.NeededBy}}{{end}}</dd>
+  <dt>根拠</dt><dd class="md">{{range .D.Evidence}}{{renderContent $.C.Ctx . $.C.Token}}{{end}}</dd>
+</dl>
+{{end}}
+{{define "work-decision-meta"}}<div class="work-meta">{{.C.Work.ProjectName .T.ProjectID}} · 決める人 {{with decider .T}}{{$.C.Work.Who .}}{{else}}未定{{end}} · {{ago .T.UpdatedAt}}
+    {{- with .T.Decision}}{{if ne .NeededBy "none"}} · <b>{{.NeededBy}} まで{{if workPast .NeededBy}}(過ぎています){{end}}</b>{{end}}{{end}}</div>{{end}}
+{{define "work-decision"}}
+<section class="work-card">
+  <h3><a href="/work/tasks/{{.T.ID}}{{if .C.Token}}?token={{urlq .C.Token}}{{end}}">{{.T.Title}}</a></h3>
+  {{template "work-decision-meta" .}}
+  <div class="md">{{renderContent .C.Ctx .T.StatusNote .C.Token}}</div>
+  {{if .T.Decision}}{{template "work-brief" (dict "D" .T.Decision "C" .C)}}{{end}}
+  <details class="work-fold"><summary>回答する</summary>{{template "work-answer-form" .T}}</details>
+</section>
+{{end}}
+{{define "work-decision-row"}}{{/* overview: one line each, all of it on tap */}}
+<details class="work-ask-row"><summary>{{.T.Title}}{{template "work-decision-meta" .}}</summary>
+  <div class="md">{{renderContent .C.Ctx .T.StatusNote .C.Token}}</div>
+  {{if .T.Decision}}{{template "work-brief" (dict "D" .T.Decision "C" .C)}}{{end}}
+  {{template "work-answer-form" .T}}
+  <a class="home-more" href="/work/tasks/{{.T.ID}}{{if .C.Token}}?token={{urlq .C.Token}}{{end}}">これまでの経過を見る</a>
+</details>
+{{end}}
+{{define "work-decided"}}
+{{range .Work.Decided}}
+<div class="work-report">
+  <div class="work-task-main"><a href="/work/tasks/{{.TaskID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.TaskTitle}}</a></div>
+  <div class="work-meta">{{$.Work.ProjectName .ProjectID}} · {{ltime .At "md"}} · {{$.Work.Who .By}}</div>
+  <dl class="work-prog">
+    {{if .Question}}<dt>質問</dt><dd class="md">{{renderContent $.Ctx .Question $.Token}}</dd>{{end}}
+    <dt>決めたこと</dt><dd class="md">{{renderContent $.Ctx .Text $.Token}}</dd>
+    {{if and .Decision .Choice}}<dt>おすすめ</dt><dd>{{if eq .Choice .Decision.Recommend}}おすすめどおり{{else}}{{.Decision.Recommend}}(別の案を選択){{end}}</dd>{{end}}
+    <dt>その後</dt><dd><span class="work-st work-st-{{.Task.Status}}">{{workStatus .Task.Status}}</span>
+      {{with .Answer}}{{if not .ReceivedAt}}<span class="work-st">まだ伝わっていない</span>{{end}}{{end}}
+      {{if .Task.LastReport}}{{if .Task.LastReport.CreatedAt.After .At}}{{trunc .Task.LastReport.Now 160}} <span class="work-meta">{{ago .Task.LastReport.CreatedAt}}</span>{{else}}<span class="work-meta">その後の報告はまだありません</span>{{end}}{{end}}</dd>
+  </dl>
+  {{if .Decision}}<details class="work-fold"><summary>判断の材料</summary>
+    <ul>{{range .Decision.Options}}<li><b>{{.Label}}</b> — {{.Effect}}</li>{{end}}</ul>
+    {{template "work-brief" (dict "D" .Decision "C" $)}}</details>{{end}}
+</div>
+{{else}}<p class="muted">まだ決めたことの記録がありません。</p>{{end}}
+{{end}}
+{{define "work-entries"}}
+<ul class="work-list">{{range .Work.Entries}}
+  <li class="work-task"><div class="work-task-main"><a href="/entries/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Title}}</a>
+    <div class="work-meta">{{entryTypeLabel . $.Lang}} · {{ltime .UpdatedAt "md"}}</div></div></li>{{end}}
+</ul>
+{{end}}
 {{define "work-answers"}}
 {{range .Work.Answers}}
 <div class="work-report">
@@ -252,6 +313,12 @@ function workProgress(d, over){
 }
 function workSend(ev, method, path, over){
   return workRun(ev, async function(f, d){ await workCall(method, path, 'metrics' in d ? workProgress(d, over) : d); });
+}
+function workAnswer(ev, id){
+  return workRun(ev, async function(f, d){
+    if (!d.choice && !d.answer.trim()) throw new Error('案を選ぶか、回答を書いてください');
+    await workCall('POST', '/v1/work/tasks/' + id + '/answer', d);
+  });
 }
 function workArtifact(ev){
   return workRun(ev, async function(f, d){

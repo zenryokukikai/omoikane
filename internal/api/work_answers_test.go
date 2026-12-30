@@ -27,7 +27,9 @@ func TestWorkAnswerReachesTheAsker(t *testing.T) {
 		t.Fatalf("answered a task that asks nothing: %d %s", code, b)
 	}
 	// The outsider asks; the member only reports on it afterwards.
-	ask := store.WorkTaskPatch{Status: str(store.WorkNeedsDecision), StatusNote: str("A or B?\n1. A"), WorkProgress: store.WorkProgress{Now: "n", Next: "n"}}
+	ask := store.WorkTaskPatch{Status: str(store.WorkNeedsDecision), StatusNote: str("A or B?\n1. A"),
+		Decision: &store.WorkDecision{Who: "who", Recommend: "A", Reason: "why", IfUndecided: "else", NeededBy: "none", Evidence: []string{"proof"},
+			Options: []*store.WorkOption{{Label: "A", Effect: "effect"}, {Label: "B", Effect: "b"}}}, WorkProgress: store.WorkProgress{Now: "n", Next: "n"}}
 	if _, err := f.st.UpdateWorkTask(ctx, task.ID, "u-outsider", ask); err != nil {
 		t.Fatal(err)
 	}

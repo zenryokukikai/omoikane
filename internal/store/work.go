@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -41,21 +42,23 @@ func validWorkStatus(s string) bool {
 
 // WorkTask is one unit of work in a project.
 type WorkTask struct {
-	ID          string     `json:"id"`
-	ProjectID   string     `json:"project_id"`
-	SpaceID     string     `json:"space_id"`
-	Title       string     `json:"title"`
-	Description string     `json:"description"` // what the task is for
-	DoneWhen    string     `json:"done_when"`   // how to tell it is finished
-	Status      string     `json:"status"`
-	StatusNote  string     `json:"status_note"`
-	Assignee    string     `json:"assignee"`
-	DueOn       string     `json:"due_on"`
-	CreatedBy   string     `json:"created_by"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
-	CompletedAt *time.Time `json:"completed_at,omitempty"`
-	AskedBy     string     `json:"-"` // who wrote the needs_decision question
+	ID          string `json:"id"`
+	ProjectID   string `json:"project_id"`
+	SpaceID     string `json:"space_id"`
+	Title       string `json:"title"`
+	Description string `json:"description"` // what the task is for
+	DoneWhen    string `json:"done_when"`   // how to tell it is finished
+	Status      string `json:"status"`
+	StatusNote  string `json:"status_note"`
+	// Decision goes with needs_decision; nil on questions from before it.
+	Decision    *WorkDecision `json:"decision,omitempty"`
+	Assignee    string        `json:"assignee"`
+	DueOn       string        `json:"due_on"`
+	CreatedBy   string        `json:"created_by"`
+	CreatedAt   time.Time     `json:"created_at"`
+	UpdatedAt   time.Time     `json:"updated_at"`
+	CompletedAt *time.Time    `json:"completed_at,omitempty"`
+	AskedBy     string        `json:"-"` // who wrote the needs_decision question
 	// LastReport is filled by ListWorkTasks.
 	LastReport *WorkReport `json:"last_report,omitempty"`
 }
@@ -120,17 +123,29 @@ func checkWorkNote(status, note string) error {
 	return nil
 }
 
+// checkDecision: a decision belongs to needs_decision and only there.
+func checkDecision(status string, d *WorkDecision) error {
+	if status == WorkNeedsDecision {
+		return d.check()
+	}
+	if d != nil {
+		return fmt.Errorf("%w: decision goes with status needs_decision", ErrInvalidInput)
+	}
+	return nil
+}
+
 // WorkTaskPatch changes only the non-nil fields. The progress report is
 // recorded in the same transaction; it is required when the status or its
 // note changes.
 type WorkTaskPatch struct {
-	Title       *string `json:"title"`
-	Description *string `json:"description"`
-	DoneWhen    *string `json:"done_when"`
-	Status      *string `json:"status"`
-	StatusNote  *string `json:"status_note"`
-	Assignee    *string `json:"assignee"`
-	DueOn       *string `json:"due_on"`
+	Title       *string       `json:"title"`
+	Description *string       `json:"description"`
+	DoneWhen    *string       `json:"done_when"`
+	Status      *string       `json:"status"`
+	StatusNote  *string       `json:"status_note"`
+	Decision    *WorkDecision `json:"decision"`
+	Assignee    *string       `json:"assignee"`
+	DueOn       *string       `json:"due_on"`
 	WorkProgress
 }
 
@@ -142,11 +157,15 @@ type WorkReport struct {
 	TaskTitle string `json:"task_title,omitempty"`
 	SpaceID   string `json:"space_id"`
 	WorkProgress
-	StatusNote string    `json:"status_note,omitempty"` // the task's note as of this report
-	FromStatus string    `json:"from_status,omitempty"`
-	ToStatus   string    `json:"to_status,omitempty"`
-	CreatedBy  string    `json:"created_by"`
-	CreatedAt  time.Time `json:"created_at"`
+	StatusNote string `json:"status_note,omitempty"` // the task's note as of this report
+	// Question and Decision: what was being asked, on the report that asks
+	// (Decision only) and on the one that moves the task on.
+	Question   string        `json:"question,omitempty"`
+	Decision   *WorkDecision `json:"decision,omitempty"`
+	FromStatus string        `json:"from_status,omitempty"`
+	ToStatus   string        `json:"to_status,omitempty"`
+	CreatedBy  string        `json:"created_by"`
+	CreatedAt  time.Time     `json:"created_at"`
 }
 
 // WorkArtifact is an output: exactly one of URL / AttachmentID is set.
@@ -169,6 +188,7 @@ type WorkProject struct {
 	Name      string         `json:"name"`
 	State     string         `json:"state"` // active | done
 	Goal      string         `json:"goal"`
+	Repos     []string       `json:"repos"` // "owner/name", besides one named like the project
 	Counts    map[string]int `json:"counts"`
 	Done      int            `json:"done"`
 	Total     int            `json:"total"` // cancelled tasks excluded
@@ -310,7 +330,7 @@ func (s *Store) GetWorkProject(ctx context.Context, projectID string) (*WorkProj
 }
 
 func (s *Store) workProjects(ctx context.Context, only string) ([]*WorkProject, error) {
-	q := `SELECT p.id, p.name, COALESCE(w.state,''), COALESCE(w.goal,'')
+	q := `SELECT p.id, p.name, COALESCE(w.state,''), COALESCE(w.goal,''), COALESCE(w.repos,'[]')
 	        FROM projects p LEFT JOIN work_projects w ON w.project_id = p.id`
 	var args []any
 	if only != "" {
@@ -324,7 +344,11 @@ func (s *Store) workProjects(ctx context.Context, only string) ([]*WorkProject, 
 		return nil, translateErr(err)
 	}
 	vals, err := mapRows[WorkProject](rows, func(r rowScanner, p *WorkProject) error {
-		return r.Scan(&p.ProjectID, &p.Name, &p.State, &p.Goal)
+		var repos string
+		if err := r.Scan(&p.ProjectID, &p.Name, &p.State, &p.Goal, &repos); err != nil {
+			return err
+		}
+		return json.Unmarshal([]byte(repos), &p.Repos)
 	})
 	if err != nil {
 		return nil, err
@@ -393,12 +417,12 @@ func (s *Store) fillWorkProject(ctx context.Context, p *WorkProject) error {
 // ---- tasks -----------------------------------------------------------
 
 const workTaskCols = `t.id, t.project_id, t.space_id, t.title, t.description, t.done_when, t.status, t.status_note,
-	t.assignee, t.due_on, t.created_by, t.created_at, t.updated_at, t.completed_at, t.asked_by`
+	t.assignee, t.due_on, t.created_by, t.created_at, t.updated_at, t.completed_at, t.asked_by, t.decision`
 
 // workTaskDst lists the scan targets matching workTaskCols.
 func workTaskDst(t *WorkTask) []any {
 	return []any{&t.ID, &t.ProjectID, &t.SpaceID, &t.Title, &t.Description, &t.DoneWhen, &t.Status, &t.StatusNote,
-		&t.Assignee, &t.DueOn, &t.CreatedBy, &t.CreatedAt, &t.UpdatedAt, &t.CompletedAt, &t.AskedBy}
+		&t.Assignee, &t.DueOn, &t.CreatedBy, &t.CreatedAt, &t.UpdatedAt, &t.CompletedAt, &t.AskedBy, decisionDst{&t.Decision}}
 }
 
 // CreateWorkTask adds a task and puts its project on the board (active).
@@ -429,6 +453,9 @@ func (s *Store) CreateWorkTask(ctx context.Context, t *WorkTask) (*WorkTask, err
 	if err := checkWorkNote(t.Status, t.StatusNote); err != nil {
 		return nil, err
 	}
+	if err := checkDecision(t.Status, t.Decision); err != nil {
+		return nil, err
+	}
 	if err := s.requireProject(ctx, t.ProjectID); err != nil {
 		return nil, err
 	}
@@ -454,10 +481,10 @@ func (s *Store) CreateWorkTask(ctx context.Context, t *WorkTask) (*WorkTask, err
 	defer tx.Rollback() //nolint:errcheck
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO work_tasks(id, project_id, space_id, title, description, done_when, status, status_note,
-		                       assignee, due_on, created_by, created_at, updated_at, completed_at, asked_by)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                       assignee, due_on, created_by, created_at, updated_at, completed_at, asked_by, decision)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, t.ProjectID, t.SpaceID, t.Title, t.Description, t.DoneWhen, t.Status, t.StatusNote,
-		t.Assignee, t.DueOn, t.CreatedBy, now, now, completed, t.CreatedBy); err != nil {
+		t.Assignee, t.DueOn, t.CreatedBy, now, now, completed, t.CreatedBy, t.Decision.column()); err != nil {
 		return nil, translateErr(err)
 	}
 	if workOver(t.Status) {
@@ -543,7 +570,7 @@ func (s *Store) UpdateWorkTask(ctx context.Context, id, by string, p WorkTaskPat
 	if err != nil {
 		return nil, err
 	}
-	from, oldNote := t.Status, t.StatusNote
+	from, oldNote, oldDecision := t.Status, t.StatusNote, t.Decision
 	for _, f := range []struct{ dst, src *string }{
 		{&t.Title, p.Title}, {&t.Description, p.Description}, {&t.DoneWhen, p.DoneWhen}, {&t.Status, p.Status},
 		{&t.StatusNote, p.StatusNote}, {&t.Assignee, p.Assignee}, {&t.DueOn, p.DueOn},
@@ -567,16 +594,28 @@ func (s *Store) UpdateWorkTask(ctx context.Context, id, by string, p WorkTaskPat
 	if changed && p.StatusNote == nil {
 		t.StatusNote = "" // the note explained the previous status
 	}
+	if changed {
+		t.Decision = nil
+	}
+	if p.Decision != nil {
+		t.Decision = p.Decision
+	}
 	if err := checkWorkNote(t.Status, t.StatusNote); err != nil {
 		return nil, err
 	}
-	reporting := changed || t.StatusNote != oldNote || !p.WorkProgress.empty()
+	asking := changed || t.StatusNote != oldNote || t.Decision.column() != oldDecision.column()
+	reporting := asking || !p.WorkProgress.empty()
 	if reporting {
+		// Also on a question from before the format: the next report on it
+		// has to complete it.
+		if err := checkDecision(t.Status, t.Decision); err != nil {
+			return nil, err
+		}
 		if err := p.WorkProgress.check(workOver(t.Status)); err != nil {
 			return nil, err
 		}
 	}
-	if t.Status == WorkNeedsDecision && (changed || t.StatusNote != oldNote) {
+	if t.Status == WorkNeedsDecision && asking {
 		t.AskedBy = by
 	}
 	now := time.Now().UTC()
@@ -587,14 +626,20 @@ func (s *Store) UpdateWorkTask(ctx context.Context, id, by string, p WorkTaskPat
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE work_tasks SET title = ?, description = ?, done_when = ?, status = ?, status_note = ?, assignee = ?,
-		       due_on = ?, updated_at = ?, completed_at = ?, asked_by = ? WHERE id = ?`,
-		t.Title, t.Description, t.DoneWhen, t.Status, t.StatusNote, t.Assignee, t.DueOn, now, t.CompletedAt, t.AskedBy, id); err != nil {
+		       due_on = ?, updated_at = ?, completed_at = ?, asked_by = ?, decision = ? WHERE id = ?`,
+		t.Title, t.Description, t.DoneWhen, t.Status, t.StatusNote, t.Assignee, t.DueOn, now, t.CompletedAt, t.AskedBy, t.Decision.column(), id); err != nil {
 		return nil, translateErr(err)
 	}
 	if reporting {
 		r := &WorkReport{ProjectID: t.ProjectID, TaskID: id, SpaceID: t.SpaceID, WorkProgress: p.WorkProgress, StatusNote: t.StatusNote, CreatedBy: by, CreatedAt: now}
 		if changed {
 			r.FromStatus, r.ToStatus = from, t.Status
+		}
+		if asking {
+			r.Decision = t.Decision
+		}
+		if changed && from == WorkNeedsDecision {
+			r.Question, r.Decision = oldNote, oldDecision
 		}
 		if err := insertWorkReport(ctx, tx, r); err != nil {
 			return nil, err
@@ -610,9 +655,9 @@ func (s *Store) UpdateWorkTask(ctx context.Context, id, by string, p WorkTaskPat
 
 func insertWorkReport(ctx context.Context, tx *sql.Tx, r *WorkReport) error {
 	res, err := tx.ExecContext(ctx, `
-		INSERT INTO work_reports(project_id, task_id, space_id, body, done_items, next_step, status_note, from_status, to_status, created_by, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.ProjectID, nullable(r.TaskID), r.SpaceID, r.Now, r.Done, r.Next, r.StatusNote, r.FromStatus, r.ToStatus, r.CreatedBy, r.CreatedAt)
+		INSERT INTO work_reports(project_id, task_id, space_id, body, done_items, next_step, status_note, question, decision, from_status, to_status, created_by, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.ProjectID, nullable(r.TaskID), r.SpaceID, r.Now, r.Done, r.Next, r.StatusNote, r.Question, r.Decision.column(), r.FromStatus, r.ToStatus, r.CreatedBy, r.CreatedAt)
 	if err != nil {
 		return translateErr(err)
 	}
@@ -713,7 +758,7 @@ func (s *Store) ListWorkReports(ctx context.Context, f WorkFilter) ([]*WorkRepor
 
 func (s *Store) workReports(ctx context.Context, where string, args []any, limit int) ([]*WorkReport, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT r.id, r.project_id, COALESCE(r.task_id,''), COALESCE(t.title,''), r.space_id, r.body, r.done_items, r.next_step, r.status_note,
+		SELECT r.id, r.project_id, COALESCE(r.task_id,''), COALESCE(t.title,''), r.space_id, r.body, r.done_items, r.next_step, r.status_note, r.question, r.decision,
 		       r.from_status, r.to_status, r.created_by, r.created_at
 		  FROM work_reports r LEFT JOIN work_tasks t ON t.id = r.task_id`+where+`
 		 ORDER BY r.id DESC LIMIT ?`, append(args, limit)...)
@@ -721,7 +766,7 @@ func (s *Store) workReports(ctx context.Context, where string, args []any, limit
 		return nil, translateErr(err)
 	}
 	vals, err := mapRows[WorkReport](rows, func(c rowScanner, r *WorkReport) error {
-		return c.Scan(&r.ID, &r.ProjectID, &r.TaskID, &r.TaskTitle, &r.SpaceID, &r.Now, &r.Done, &r.Next, &r.StatusNote,
+		return c.Scan(&r.ID, &r.ProjectID, &r.TaskID, &r.TaskTitle, &r.SpaceID, &r.Now, &r.Done, &r.Next, &r.StatusNote, &r.Question, decisionDst{&r.Decision},
 			&r.FromStatus, &r.ToStatus, &r.CreatedBy, &r.CreatedAt)
 	})
 	if err != nil || len(vals) == 0 {

@@ -5,14 +5,7 @@
 
 {{if .Work.Decision}}
 <h2>判断待ち</h2>
-<ul class="work-list">{{range .Work.Decision}}
-  <li class="work-task"><div class="work-task-main">
-    <a href="/work/tasks/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Title}}</a>
-    {{if .StatusNote}}<div class="work-note">{{.StatusNote}}</div>{{end}}
-    <div class="work-meta">{{$.Work.ProjectName .ProjectID}} · {{ago .UpdatedAt}}</div>
-    <details class="work-fold"><summary>回答する</summary>{{template "work-answer-form" .}}</details>
-  </div></li>{{end}}
-</ul>
+{{range .Work.Decision}}{{template "work-decision" (dict "T" . "C" $)}}{{end}}
 {{end}}
 
 {{if .Work.Answers}}

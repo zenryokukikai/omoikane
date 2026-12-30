@@ -137,6 +137,7 @@ func (h *Handler) Mount(r chi.Router) {
 		r.Get("/activity", h.activityPage)
 		r.Get("/work", h.workPage)
 		r.Get("/work-stats", h.workStatsPage)
+		r.Get("/work-decisions", h.workDecisionsPage)
 		r.Get("/work/{id}", h.workProjectPage)
 		r.Get("/work/tasks/{id}", h.workTaskPage)
 		r.Get("/projects/{id}", h.project)

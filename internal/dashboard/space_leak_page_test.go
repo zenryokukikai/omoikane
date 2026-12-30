@@ -327,11 +327,13 @@ func newDashLeakFixture(t *testing.T) (*dashLeakFixture, *httptest.Server) {
 		t.Fatal(err)
 	}
 	asked, err := st.CreateWorkTask(ctx, &store.WorkTask{ProjectID: "p-leak", SpaceID: sp.ID, CreatedBy: "u-outsider",
-		Title: dashLeakMarker + " asked", Description: "x", DoneWhen: "x", Status: store.WorkNeedsDecision, StatusNote: dashLeakMarker + " question"})
+		Title: dashLeakMarker + " asked", Description: "x", DoneWhen: "x", Status: store.WorkNeedsDecision, StatusNote: dashLeakMarker + " question",
+		Decision: &store.WorkDecision{Who: dashLeakMarker + "who", Recommend: "A", Reason: dashLeakMarker + "why", IfUndecided: dashLeakMarker + "else", NeededBy: "none", Evidence: []string{dashLeakMarker + "proof"},
+			Options: []*store.WorkOption{{Label: "A", Effect: dashLeakMarker + "effect"}, {Label: "B", Effect: "b"}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.AnswerWorkTask(ctx, asked.ID, "u-member", "", dashLeakMarker+" answer"); err != nil {
+	if _, err := st.AnswerWorkTask(ctx, asked.ID, "u-member", "", "", dashLeakMarker+" answer"); err != nil {
 		t.Fatal(err)
 	}
 	return &dashLeakFixture{
@@ -437,6 +439,7 @@ func dashLeakRows() []dashLeakRow {
 			outsiderStatus: 404, memberSees: true},
 		{name: "work board", path: "/work", outsiderStatus: 200, memberSees: true},
 		{name: "work stats", path: "/work-stats", outsiderStatus: 200, memberSees: true},
+		{name: "work decisions page", path: "/work-decisions", outsiderStatus: 200, memberSees: true},
 		{name: "work project page", path: "/work/{project}", outsiderStatus: 200, memberSees: true},
 		{name: "work task page", path: "/work/tasks/{worktask}", outsiderStatus: 404, memberSees: true},
 	}

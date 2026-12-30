@@ -5,6 +5,7 @@ package dashboard
 //	/work             board: waiting for a decision, stopped, per project
 //	/work/{id}        one project: tasks, report history, artifacts
 //	/work/tasks/{id}  one task: report, edit, history, artifacts
+//	/work-decisions   what was decided and what became of it
 //	/work-stats       numbers and charts over time, with filters
 //
 // The pages only read. Every write is a fetch to /v1/work with the
@@ -37,6 +38,13 @@ type workView struct {
 	Reports   []*store.WorkReport
 	Artifacts []*store.WorkArtifact
 	Answers   []*store.WorkAnswer // of the task; on the board, those not received yet
+
+	Over    *overview            // home
+	Decided []*store.WorkDecided // /work-decisions, project page
+	Repos   []*repoAct           // project page
+	Entries []*store.Entry       // project page: its knowledge; task page: what the task refers to
+	Tab     string               // "decisions" on /work-decisions
+	Filter  string               // selected project there
 
 	Stats *workStats // /work-stats; the project and task pages use its charts
 
@@ -208,6 +216,25 @@ func (h *Handler) workProjectPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v.Stats = newWorkStats(v, tasks, all, workStatsFilter{})
+	if v.Decided, err = h.Store.ListWorkDecided(ctx, id); err != nil {
+		workFail(w, r, err)
+		return
+	}
+	v.projectNames[id] = p.Name
+	acts, err := h.repoActivity(ctx, 30)
+	if err != nil {
+		workFail(w, r, err)
+		return
+	}
+	for _, a := range acts {
+		if ownsRepo(p, a.Repo) {
+			v.Repos = append(v.Repos, a)
+		}
+	}
+	if v.Entries, _, err = h.Store.ListEntries(ctx, store.EntryFilter{ProjectID: id, ExcludeTypes: librarianTypes, Limit: 8}); err != nil {
+		workFail(w, r, err)
+		return
+	}
 	h.renderWork(w, r, "work_project", p.Name, v)
 }
 
@@ -239,5 +266,16 @@ func (h *Handler) workTaskPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v.Stats = &workStats{Metrics: metricCharts(v.Reports)}
+	texts := []string{t.Description, t.DoneWhen, t.StatusNote, t.Decision.Text()}
+	for _, r := range v.Reports {
+		texts = append(texts, r.Now, r.Done, r.Next, r.StatusNote, r.Decision.Text())
+	}
+	for _, a := range v.Answers {
+		texts = append(texts, a.Answer, a.Decision.Text())
+	}
+	if v.Entries, err = h.relatedEntries(ctx, texts...); err != nil {
+		workFail(w, r, err)
+		return
+	}
 	h.renderWork(w, r, "work_task", t.Title, v)
 }

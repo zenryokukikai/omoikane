@@ -23,12 +23,13 @@ func (h *Handler) workTaskAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Question string `json:"question"` // optional: the question being answered
-		Answer   string `json:"answer"`
+		Choice   string `json:"choice"`   // label of an option
+		Answer   string `json:"answer"`   // free text; may be empty with a choice
 	}
 	if !decodeJSON(w, r, &req) || h.rejectIfSecrets(w, secrets.Doc{Body: req.Answer}) {
 		return
 	}
-	a, err := h.Store.AnswerWorkTask(httpCtx(r), chi.URLParam(r, "id"), uid, req.Question, req.Answer)
+	a, err := h.Store.AnswerWorkTask(httpCtx(r), chi.URLParam(r, "id"), uid, req.Question, req.Choice, req.Answer)
 	workReply(w, http.StatusCreated, a, err)
 }
 

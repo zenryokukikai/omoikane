@@ -34,7 +34,7 @@ func TestWorkLifecycle(t *testing.T) {
 	add("c", WorkCancelled)
 
 	say := func(now, next string) WorkProgress { return WorkProgress{Now: now, Next: next} }
-	got, err := st.UpdateWorkTask(ctx, a.ID, "bob", WorkTaskPatch{Status: str(WorkNeedsDecision), StatusNote: str("A or B?"), WorkProgress: say("compared", "ask")})
+	got, err := st.UpdateWorkTask(ctx, a.ID, "bob", WorkTaskPatch{Status: str(WorkNeedsDecision), StatusNote: str("A or B?"), Decision: testDecision(), WorkProgress: say("compared", "ask")})
 	if err != nil || got.StatusNote != "A or B?" {
 		t.Fatalf("update: %+v %v", got, err)
 	}

@@ -100,6 +100,9 @@ func newFromFS(s *store.Store, open bool, fsys fs.FS) (*Handler, error) {
 		"workStatus":     workStatusLabel,
 		"workStatuses":   func() []string { return store.WorkStatuses },
 		"ago":            ago,
+		"workPast":       workPast,
+		"decider":        decider,
+		"repoShort":      repoShort,
 		"inviteExpired":  func(i *store.AgentInvitation) bool { return time.Now().After(i.ExpiresAt) },
 		// dict passes more than one value to a shared sub-template.
 		"dict": func(kv ...any) map[string]any {
@@ -154,7 +157,7 @@ func newFromFS(s *store.Store, open bool, fsys fs.FS) (*Handler, error) {
 		"browse", "browse_node", "index", "lookup", "use_case", "entries", "entry_new",
 		"chat_threads", "chat_thread", "talk", "bookmarks", "directives", "login", "claim", "agents", "profile",
 		"members", "member_claim", "admin_spaces", "my_librarian",
-		"work", "work_project", "work_task", "work_stats"} {
+		"work", "work_project", "work_task", "work_stats", "work_decisions"} {
 		t, err := template.New(name).Funcs(funcs).ParseFS(fsys,
 			"templates/layout.html",
 			"templates/"+name+".html")

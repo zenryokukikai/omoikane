@@ -67,8 +67,9 @@ func (h *Handler) workProjectGet(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) workProjectPut(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		State *string `json:"state"`
-		Goal  *string `json:"goal"`
+		State *string  `json:"state"`
+		Goal  *string  `json:"goal"`
+		Repos []string `json:"repos"` // nil = leave as is
 	}
 	if !decodeJSON(w, r, &req) {
 		return
@@ -80,6 +81,12 @@ func (h *Handler) workProjectPut(w http.ResponseWriter, r *http.Request) {
 	if err := h.Store.SetWorkProject(httpCtx(r), id, req.State, req.Goal); err != nil {
 		writeStoreError(w, err)
 		return
+	}
+	if req.Repos != nil {
+		if err := h.Store.SetWorkRepos(httpCtx(r), id, req.Repos); err != nil {
+			writeStoreError(w, err)
+			return
+		}
 	}
 	p, err := h.Store.GetWorkProject(httpCtx(r), id)
 	workReply(w, http.StatusOK, p, err)
@@ -96,7 +103,7 @@ func (h *Handler) workTaskCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var t store.WorkTask
-	if !decodeJSON(w, r, &t) || h.rejectIfSecrets(w, secrets.Doc{Title: t.Title, Body: t.Description + "\n" + t.DoneWhen, Symptom: t.StatusNote}) {
+	if !decodeJSON(w, r, &t) || h.rejectIfSecrets(w, secrets.Doc{Title: t.Title, Body: t.Description + "\n" + t.DoneWhen, Symptom: t.StatusNote + "\n" + t.Decision.Text()}) {
 		return
 	}
 	t.CreatedBy = uid
@@ -150,11 +157,17 @@ func (h *Handler) workTaskPatch(w http.ResponseWriter, r *http.Request) {
 		}
 		return *s
 	}
-	if h.rejectIfSecrets(w, secrets.Doc{Title: val(p.Title), Body: val(p.Description) + "\n" + val(p.DoneWhen), Symptom: val(p.StatusNote), Resolution: progressText(p.WorkProgress)}) {
+	if h.rejectIfSecrets(w, secrets.Doc{Title: val(p.Title), Body: val(p.Description) + "\n" + val(p.DoneWhen), Symptom: val(p.StatusNote) + "\n" + p.Decision.Text(), Resolution: progressText(p.WorkProgress)}) {
 		return
 	}
 	t, err := h.Store.UpdateWorkTask(httpCtx(r), chi.URLParam(r, "id"), uid, p)
 	workReply(w, http.StatusOK, t, err)
+}
+
+// workDecisionList is what people decided, and where each stands now.
+func (h *Handler) workDecisionList(w http.ResponseWriter, r *http.Request) {
+	ds, err := h.Store.ListWorkDecided(httpCtx(r), r.URL.Query().Get("project_id"))
+	workReply(w, http.StatusOK, map[string]any{"decisions": ds}, err)
 }
 
 func (h *Handler) workReportList(w http.ResponseWriter, r *http.Request) {

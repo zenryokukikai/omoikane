@@ -81,7 +81,7 @@ const stylesWork = `/* ---- work ---- */
 .work-option:has(input:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .work-ask-row { border-bottom: 1px solid var(--hairline); }
 .work-ask-row summary { padding: 0.6rem 0; font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
-.work-ask-row summary .work-meta { font-weight: 400; }
+.work-ask-row summary .work-meta, .work-ask-row summary .work-line-now { font-weight: 400; }
 .work-ask-row summary b { color: #83451F; }
 .work-ask-row[open] { padding-bottom: 1rem; }
 .work-line { border-bottom: 1px solid var(--hairline); padding: 0.7rem 0; }

@@ -43,11 +43,13 @@ package dashboard
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -335,6 +337,18 @@ func newDashLeakFixture(t *testing.T) (*dashLeakFixture, *httptest.Server) {
 	}
 	if _, err := st.AnswerWorkTask(ctx, asked.ID, "u-member", "", "", dashLeakMarker+" answer"); err != nil {
 		t.Fatal(err)
+	}
+	// Repository activity and its AI summary in the space.
+	for _, meta := range []map[string]any{
+		{"kind": "repo_daily", "repo": "org/p-leak", "date": time.Now().Format("2006-01-02"), "stats": map[string]any{"commits": 1}},
+		{"kind": "repo_status", "repo": "org/p-leak", "status": map[string]any{"about": dashLeakMarker + " about", "progress": "p", "now": dashLeakMarker + " now",
+			"concerns": []map[string]any{{"text": dashLeakMarker + " concern", "refs": []map[string]any{{"number": 1, "title": "t", "url": "https://example.com/1"}}}}}},
+	} {
+		b, _ := json.Marshal(meta)
+		if _, err := st.CreateEntry(ctx, &store.Entry{ProjectID: "p-leak", SpaceID: sp.ID, Type: "librarian_meta", Status: "ACTIVE",
+			Title: dashLeakMarker + " repo", Body: dashLeakMarker, Metadata: b, CreatedBy: "u-member"}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return &dashLeakFixture{
 		workTaskID: wt.ID,

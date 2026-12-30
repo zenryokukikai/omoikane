@@ -61,7 +61,7 @@
   {{if .Me}}
   <a href="/u/{{.Me.ID}}{{if .Token}}?token={{urlq .Token}}{{end}}" class="header-user" title="{{if .Me.Email}}{{.Me.Email}}{{else}}{{.Me.Name}}{{end}}">
     {{if .Me.AvatarURL}}<img class="avatar" src="{{.Me.AvatarURL}}" alt="" referrerpolicy="no-referrer">
-    {{else}}<span class="avatar avatar-placeholder">{{if .Me.Email}}{{slice .Me.Email 0 1}}{{else}}{{slice .Me.Name 0 1}}{{end}}</span>{{end}}
+    {{else}}<span class="avatar avatar-placeholder">{{initial .Me.Email .Me.Name}}</span>{{end}}
   </a>
   {{end}}
 </header>
@@ -129,7 +129,7 @@
 
 {{/* where a task stands: "now" and "next" of its last report */}}
 {{define "work-now"}}{{with .LastReport}}
-<dl class="work-prog"><dt>今</dt><dd>{{trunc .Now 160}}</dd>{{if .Next}}<dt>次</dt><dd>{{trunc .Next 160}}</dd>{{end}}</dl>
+<dl class="work-prog"><dt>今</dt><dd>{{trunc .Now 100}}</dd>{{if .Next}}<dt>次</dt><dd>{{trunc .Next 100}}</dd>{{end}}</dl>
 {{end}}{{end}}
 
 {{define "work-charts"}}<div class="work-charts">{{range .}}<figure class="work-chart"><figcaption>{{.Title}}{{if .Sub}}<span class="work-meta">{{.Sub}}</span>{{end}}</figcaption>{{.SVG}}</figure>{{end}}</div>{{end}}
@@ -218,7 +218,7 @@
     {{if and .Decision .Choice}}<dt>おすすめ</dt><dd>{{if eq .Choice .Decision.Recommend}}おすすめどおり{{else}}{{.Decision.Recommend}}(別の案を選択){{end}}</dd>{{end}}
     <dt>その後</dt><dd><span class="work-st work-st-{{.Task.Status}}">{{workStatus .Task.Status}}</span>
       {{with .Answer}}{{if not .ReceivedAt}}<span class="work-st">まだ伝わっていない</span>{{end}}{{end}}
-      {{if .Task.LastReport}}{{if .Task.LastReport.CreatedAt.After .At}}{{trunc .Task.LastReport.Now 160}} <span class="work-meta">{{ago .Task.LastReport.CreatedAt}}</span>{{else}}<span class="work-meta">その後の報告はまだありません</span>{{end}}{{end}}</dd>
+      {{if .Task.LastReport}}{{if .Task.LastReport.CreatedAt.After .At}}{{trunc .Task.LastReport.Now 100}} <span class="work-meta">{{ago .Task.LastReport.CreatedAt}}</span>{{else}}<span class="work-meta">その後の報告はまだありません</span>{{end}}{{end}}</dd>
   </dl>
   {{if .Decision}}<details class="work-fold"><summary>判断の材料</summary>
     <ul>{{range .Decision.Options}}<li><b>{{.Label}}</b> — {{.Effect}}</li>{{end}}</ul>

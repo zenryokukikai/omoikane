@@ -14,6 +14,7 @@ import (
 	"github.com/yuin/goldmark/renderer/html"
 
 	"github.com/zenryokukikai/omoikane/internal/store"
+	"github.com/zenryokukikai/omoikane/internal/textcut"
 )
 
 // md is the shared goldmark instance. Configured to:
@@ -250,9 +251,5 @@ func teaser(md string, maxRunes int) string {
 	t = strings.NewReplacer("**", "", "*", "", "`", "", ">", "").Replace(t)
 	t = regexp.MustCompile(`\s+`).ReplaceAllString(t, " ")
 	t = strings.TrimSpace(t)
-	r := []rune(t)
-	if len(r) > maxRunes {
-		return string(r[:maxRunes]) + "…"
-	}
-	return t
+	return textcut.Runes(t, maxRunes)
 }

@@ -21,6 +21,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/zenryokukikai/omoikane/internal/textcut"
 )
 
 // Workspace is bound to one owner.
@@ -204,19 +206,9 @@ func (w *Workspace) DriveRead(ctx context.Context, fileID string, maxBytes int) 
 		return meta.Name, "", false, err
 	}
 	if len(body) > maxBytes {
-		body, truncated = cutUTF8(body, maxBytes), true
+		body, truncated = textcut.Bytes(body, maxBytes), true
 	}
 	return meta.Name, body, truncated, nil
-}
-
-func cutUTF8(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && n < len(s) && (s[n]&0xC0) == 0x80 {
-		n--
-	}
-	return s[:n]
 }
 
 // MailSummary is one message in a search result.
@@ -365,7 +357,7 @@ func (w *Workspace) GmailRead(ctx context.Context, id string, maxBytes int) (Mai
 	}
 	truncated := false
 	if len(body) > maxBytes {
-		body, truncated = cutUTF8(body, maxBytes), true
+		body, truncated = textcut.Bytes(body, maxBytes), true
 	}
 	return s, body, truncated, atts, nil
 }
@@ -412,7 +404,7 @@ func (w *Workspace) GmailAttachment(ctx context.Context, msgID, partID string, m
 	}
 	truncated := false
 	if len(text) > maxBytes {
-		text, truncated = cutUTF8(text, maxBytes), true
+		text, truncated = textcut.Bytes(text, maxBytes), true
 	}
 	return a, text, truncated, nil
 }

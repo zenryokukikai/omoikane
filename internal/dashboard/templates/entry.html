@@ -32,7 +32,7 @@
 <div class="entry-actions">
   {{if $.EntryAuthor}}
   <span class="entry-author-inline">
-    {{if $.EntryAuthor.AvatarURL}}<img class="entry-author-avatar" src="{{$.EntryAuthor.AvatarURL}}" alt="" referrerpolicy="no-referrer">{{else}}<span class="entry-author-avatar entry-author-avatar-ph">{{slice $.EntryAuthor.Name 0 1}}</span>{{end}}
+    {{if $.EntryAuthor.AvatarURL}}<img class="entry-author-avatar" src="{{$.EntryAuthor.AvatarURL}}" alt="" referrerpolicy="no-referrer">{{else}}<span class="entry-author-avatar entry-author-avatar-ph">{{initial $.EntryAuthor.Name}}</span>{{end}}
     <a class="entry-author-name" href="/u/{{$.EntryAuthor.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{$.EntryAuthor.Name}}</a>
   </span>
   {{end}}

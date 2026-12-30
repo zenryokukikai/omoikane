@@ -28,6 +28,7 @@ import (
 	"github.com/zenryokukikai/omoikane/internal/auth"
 	"github.com/zenryokukikai/omoikane/internal/connections"
 	"github.com/zenryokukikai/omoikane/internal/store"
+	"github.com/zenryokukikai/omoikane/internal/textcut"
 )
 
 // wsBaseOverride points the Google API bases at a fake (tests only).
@@ -389,9 +390,7 @@ func (h *Handler) wsWatchCommit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, CodeBadRequest, "notify requires a message", nil)
 		return
 	}
-	if len(msg) > 3500 {
-		msg = msg[:3500]
-	}
+	msg = textcut.Bytes(msg, 3500)
 	// Record first (to get an id for the feedback links), DM second; on
 	// a failed DM the record is removed again so no "notified" row is
 	// left behind, and the cursors stay put so the next run retries.

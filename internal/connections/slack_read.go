@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/zenryokukikai/omoikane/internal/textcut"
 )
 
 // SlackMessage is one search hit / thread message, shaped for an LLM.
@@ -100,7 +102,7 @@ func (w *Workspace) SlackFileText(ctx context.Context, fileID string, maxBytes i
 	}
 	truncated := false
 	if len(text) > maxBytes {
-		text, truncated = cutUTF8(text, maxBytes), true
+		text, truncated = textcut.Bytes(text, maxBytes), true
 	}
 	return f, text, truncated, nil
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/zenryokukikai/omoikane/internal/store"
+	"github.com/zenryokukikai/omoikane/internal/textcut"
 )
 
 func newDashStore(t *testing.T) *store.Store {
@@ -417,10 +418,10 @@ func TestRenderTemplateError(t *testing.T) {
 }
 
 func TestTrunc(t *testing.T) {
-	if trunc("short", 10) != "short" {
+	if textcut.Runes("short", 10) != "short" {
 		t.Error("short string should pass through")
 	}
-	if got := trunc("0123456789ABCDE", 5); got != "01234…" {
+	if got := textcut.Runes("0123456789ABCDE", 5); got != "01234…" {
 		t.Errorf("trunc: %q", got)
 	}
 }

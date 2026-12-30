@@ -40,16 +40,17 @@ const stylesWork = `/* ---- work ---- */
 .work-prog dd { margin: 0; overflow-wrap: anywhere; }
 .work-prog dd > p { margin: 0 0 0.3rem; }
 .work-prog-top { font-size: 1rem; gap: 0.6rem 1rem; margin: 1rem 0; }
-.work-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.4rem, 1fr)); gap: 0.6rem; margin: 0 0 1.2rem; }
+.work-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(6.4rem, 22%), 1fr)); gap: 0.6rem; margin: 0 0 1.2rem; }
 .work-kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 0.8rem; color: var(--fg); text-decoration: none; }
 .work-kpi:hover { background: var(--hover); }
 .work-kpi b { display: block; font-size: 1.6rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .work-kpi span { font-size: 0.8rem; color: var(--muted); }
+.work-kpi .work-past { display: block; font-variant-numeric: tabular-nums; }
 .work-kpi-warn b { color: #83451F; }
 .work-filter { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0 0 1rem; }
 .work-filter label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.8rem; color: var(--muted); flex: 1 1 8rem; max-width: 16rem; }
 .work-filter select { font: inherit; font-size: 1rem; color: var(--fg); width: 100%; padding: 0.45rem 0.6rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
-.work-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1rem; margin: 0.8rem 0; }
+.work-charts { display: grid; align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1rem; margin: 0.8rem 0; }
 .work-chart { margin: 0; min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 0.8rem 1rem; }
 .work-chart h3 { margin: 0 0 0.4rem; font-size: 0.95rem; }
 .work-chart figcaption { font-size: 0.95rem; font-weight: 600; margin-bottom: 0.4rem; overflow-wrap: anywhere; }
@@ -74,7 +75,8 @@ const stylesWork = `/* ---- work ---- */
 .work-table th[aria-sort="ascending"]::after { content: " ▲"; }
 .work-table th[aria-sort="descending"]::after { content: " ▼"; }
 .work-options { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 0.7rem; }
-.work-options[hidden] { display: none; }
+.work-headline { margin: 0 0 0.6rem; font-weight: 600; }
+.work-options[hidden], .work-form label[hidden] { display: none; }
 .work-form .work-option { flex-direction: row; align-items: flex-start; gap: 0.6rem; padding: 0.6rem 0.8rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--fg); cursor: pointer; }
 .work-form .work-option input { width: auto; flex: none; margin-top: 0.35rem; }
 .work-option span { min-width: 0; overflow-wrap: anywhere; }

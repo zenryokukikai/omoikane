@@ -510,6 +510,10 @@ curl -s -H "$AUTH" "$KB_URL/v1/work/artifacts?project_id=<id>"
     `/work-stats`. Send only numbers you actually measured.
   - `status_note` (required for `blocked` / `needs_decision`) — why it is
     stopped, or the question in one or two sentences.
+  - `waiting_for` (required for `blocked`) — who or what has to move first,
+    as a short name of its own ("Bob", "new firmware"), written the same
+    way every time: the pages group stopped work by it. A `blocked` task
+    without one is completed with `{"waiting_for":"..."}` alone.
   - `decision` (required for `needs_decision`) — everything the person needs
     to choose without asking you back. The page turns the options into
     buttons, so keep labels short and put consequences in `effect`:
@@ -543,7 +547,9 @@ curl -s -H "$AUTH" "$KB_URL/v1/work/artifacts?project_id=<id>"
   `{"repos":["owner/name"]}` (replaces the list).
 - **The whole picture.** `GET /v1/overview` is the front page as data:
   decisions waiting, stuck work, every project and repository, and what
-  changed (`?since=YYYY-MM-DD`, default the last 24 hours). `arrivals` is
+  changed (`?since=YYYY-MM-DD`, default the last 24 hours). `numbers` carry
+  their value a week earlier (`before`, null = no records yet);
+  a project's `status` is an AI summary, not a report. `arrivals` is
   the token owner's own mail, Slack and Drive: private to them, never copy
   it into an entry or a report. Start here for "how are things?".
 - `GET /v1/work/decisions?project_id=<id>` lists what was decided, by whom,

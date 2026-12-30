@@ -7,8 +7,67 @@
 {{template "work-count" .Work.Project}}
 {{with .Work.Project.LastActivityAt}}<p class="work-meta">最後の動き {{ago .}}</p>{{end}}
 
-<h2>タスク</h2>
-<ul class="work-list">{{range .Work.Project.Open}}{{template "work-row" (dict "T" . "C" $)}}{{end}}</ul>
+{{template "work-kpis" .}}
+
+<h2>全体の状況</h2>
+{{with index .Work.Status .Work.Project.ProjectID}}
+<section class="work-card">
+  <p class="work-headline">{{.Headline}}</p>
+  <dl class="work-prog">
+    <dt>どこまで</dt><dd>{{.Progress}}</dd>
+    <dt>止まり</dt><dd>{{.Stuck}}</dd>
+    <dt>これから</dt><dd>{{.Next}}</dd>
+    {{if .Refs}}<dt>もとの仕事</dt><dd><details><summary>{{len .Refs}}件</summary>{{range .Refs}}<div><a href="/work/tasks/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Title}}</a></div>{{end}}</details></dd>{{end}}
+  </dl>
+  <p class="work-meta">{{template "project-status-note" .}}</p>
+</section>
+{{else}}{{with .Work.Project.LastReport}}<div class="work-last">{{.Now}}<br><span class="work-meta">最後の報告 {{ago .CreatedAt}} · {{$.Work.Who .CreatedBy}}</span></div>
+{{else}}<p class="muted">まだ報告がありません。</p>{{end}}{{end}}
+
+{{if or .Work.Stats.Trend .Work.Stats.Metrics}}<h2>推移</h2>
+{{template "work-charts" .Work.Stats.Trend}}
+{{if .Work.Stats.Metrics}}{{template "work-charts" .Work.Stats.Metrics}}{{end}}
+{{with .Work.Stats.MoreMetrics}}<details class="work-fold"><summary>ほかの数値({{len .}})</summary>{{template "work-charts" .}}</details>{{end}}{{end}}
+
+{{if .Work.Decision}}<h2>判断待ち({{len .Work.Decision}})</h2>
+{{range .Work.Decision}}{{template "work-decision-row" (dict "T" . "C" $)}}{{end}}{{end}}
+
+{{if .Work.Stuck}}<h2>止まっている仕事</h2>
+{{template "work-stuck-groups" .}}{{end}}
+
+<h2>進行中とこれから{{if .Work.Moving}}({{len .Work.Moving}}){{end}}</h2>
+{{range .Work.Moving}}{{template "work-row-fold" (dict "T" . "C" $)}}{{else}}<p class="muted">ありません。</p>{{end}}
+{{if .Work.Tasks}}
+<details class="work-fold">
+  <summary>完了・取りやめ({{len .Work.Tasks}})</summary>
+  <ul class="work-list">{{range .Work.Tasks}}{{template "work-row" (dict "T" . "C" $)}}{{end}}</ul>
+</details>
+{{end}}
+
+<h2 id="repos">リポジトリの動き</h2>
+{{range .Work.Repos}}
+<details class="work-ask-row"><summary>{{repoShort .Repo}}
+    {{with .Status}}<div class="work-line-now">{{.Now}}</div>{{end}}
+    <div class="work-meta">{{with .Status}}{{with .Concerns}}<b>気がかり {{len .}}</b> · {{end}}{{end}}30日間に commit {{.Commits}} · PR 取り込み {{.Merged}}{{if .CIFailed}} · CI 失敗 {{.CIFailed}}{{end}}</div></summary>
+  {{with .Status}}{{template "repo-status" .}}{{end}}
+  <ul class="work-list">{{range $i, $e := .Dailies}}{{if lt $i 3}}
+    <li class="work-task"><div class="work-task-main"><a href="/entries/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Title}}</a>
+      <div class="work-note">{{activityTeaser .Body 140}}</div></div></li>{{end}}{{end}}
+  </ul>
+  <a class="home-more" href="/activity?view=repo&amp;q={{urlq .Repo}}{{if $.Token}}&amp;token={{urlq $.Token}}{{end}}">日ごとの記録を全部見る</a>
+</details>
+{{else}}<p class="muted">30日間の動きはありません。リポジトリの名前がプロジェクトの ID と違うときは、下の「プロジェクトの設定」で結び付けられます。</p>{{end}}
+
+<h2>記録</h2>
+<details class="work-fold"><summary>決めたこと({{len .Work.Decided}})</summary>{{template "work-decided" .}}</details>
+<details class="work-fold"><summary>成果物({{len .Work.Artifacts}})</summary>{{template "work-artifacts" .}}</details>
+<details class="work-fold"><summary>これまでの報告({{len .Work.Reports}})</summary>{{template "work-history" .}}</details>
+<details class="work-fold"><summary>新しい知見</summary>
+  {{if .Work.Entries}}{{template "work-entries" .}}
+  <a class="home-more" href="/projects/{{.Work.Project.ProjectID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">全部見る</a>
+  {{else}}<p class="muted">まだ知見がありません。</p>{{end}}</details>
+
+<h2>書き込む</h2>
 <details class="work-fold">
   <summary>タスクを追加</summary>
   <form class="work-form" onsubmit="return workSend(event, 'POST', '/v1/work/tasks')">
@@ -23,42 +82,7 @@
     <div class="work-err" hidden></div>
   </form>
 </details>
-{{if .Work.Tasks}}
-<details class="work-fold">
-  <summary>完了・取りやめ({{len .Work.Tasks}})</summary>
-  <ul class="work-list">{{range .Work.Tasks}}{{template "work-row" (dict "T" . "C" $)}}{{end}}</ul>
-</details>
-{{end}}
-
-<h2>決めたこと</h2>
-{{if .Work.Decided}}<details class="work-fold"><summary>一覧を開く({{len .Work.Decided}})</summary>{{template "work-decided" .}}</details>
-{{else}}<p class="muted">まだ決めたことの記録がありません。</p>{{end}}
-
-{{if .Work.Stats.Trend}}<h2>進み具合の推移</h2>{{template "work-charts" .Work.Stats.Trend}}{{end}}
-{{if .Work.Stats.Metrics}}<h2>数値の推移</h2>{{template "work-charts" .Work.Stats.Metrics}}{{end}}
-
-<h2>リポジトリの動き</h2>
-{{range .Work.Repos}}
-<h3>{{repoShort .Repo}}</h3>
-<p class="work-meta">30日間に commit {{.Commits}} · PR 作成 {{.Opened}} · PR 取り込み {{.Merged}}{{if .CIFailed}} · CI 失敗 {{.CIFailed}}{{end}}</p>
-{{with .Status}}{{template "repo-status" .}}{{end}}
-<ul class="work-list">{{range $i, $e := .Dailies}}{{if lt $i 3}}
-  <li class="work-task"><div class="work-task-main"><a href="/entries/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Title}}</a>
-    <div class="work-note">{{activityTeaser .Body 140}}</div></div></li>{{end}}{{end}}
-</ul>
-<a class="home-more" href="/activity?view=repo&amp;q={{urlq .Repo}}{{if $.Token}}&amp;token={{urlq $.Token}}{{end}}">日ごとの記録を全部見る</a>
-{{else}}<p class="muted">30日間の動きはありません。リポジトリの名前がプロジェクトの ID と違うときは、下の「プロジェクトの設定」で結び付けられます。</p>{{end}}
-
-<h2>知見</h2>
-{{if .Work.Entries}}{{template "work-entries" .}}
-<a class="home-more" href="/projects/{{.Work.Project.ProjectID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">全部見る</a>
-{{else}}<p class="muted">まだ知見がありません。</p>{{end}}
-
-<h2>成果物</h2>
-{{template "work-artifacts" .}}
 {{template "work-artifact-form" .}}
-
-<h2>報告</h2>
 <details class="work-fold">
   <summary>プロジェクト全体について報告</summary>
   <form class="work-form" onsubmit="return workSend(event, 'POST', '/v1/work/reports', {{eq .Work.Project.State "done"}})">
@@ -69,7 +93,6 @@
     <div class="work-err" hidden></div>
   </form>
 </details>
-{{template "work-history" .}}
 
 <details class="work-fold">
   <summary>プロジェクトの設定</summary>
@@ -101,4 +124,12 @@ function workSettings(ev){
   {{if ne .T.Status "done"}}{{template "work-now" .T}}{{end}}
   <div class="work-meta">{{if .T.Assignee}}{{.C.Work.Who .T.Assignee}} · {{end}}{{if .T.DueOn}}期限 {{.T.DueOn}} · {{end}}{{ago .T.UpdatedAt}}</div>
 </div></li>
+{{end}}
+{{define "work-row-fold"}}{{/* one line each; where it stands on tap */}}
+<details class="work-ask-row"><summary><span class="work-st work-st-{{.T.Status}}">{{workStatus .T.Status}}</span> {{.T.Title}}
+    {{if eq .T.Status "doing"}}{{with .T.LastReport}}<div class="work-line-now">{{trunc .Now 80}}</div>{{end}}{{end}}
+    <div class="work-meta">{{if .T.Assignee}}{{.C.Work.Who .T.Assignee}} · {{end}}{{if .T.DueOn}}期限 {{.T.DueOn}} · {{end}}{{ago .T.UpdatedAt}}</div></summary>
+  {{template "work-now" .T}}
+  <a class="home-more" href="/work/tasks/{{.T.ID}}{{if .C.Token}}?token={{urlq .C.Token}}{{end}}">これまでの経過を見る</a>
+</details>
 {{end}}

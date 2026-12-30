@@ -316,7 +316,7 @@ func newDashLeakFixture(t *testing.T) (*dashLeakFixture, *httptest.Server) {
 		t.Fatal(err)
 	}
 	wt, err := st.CreateWorkTask(ctx, &store.WorkTask{ProjectID: "p-leak", SpaceID: sp.ID, CreatedBy: "u-member",
-		Title: dashLeakMarker + " work task", Description: "x", DoneWhen: dashLeakMarker + " work end", Status: store.WorkBlocked, StatusNote: dashLeakMarker + " work note"})
+		Title: dashLeakMarker + " work task", Description: "x", DoneWhen: dashLeakMarker + " work end", Status: store.WorkBlocked, StatusNote: dashLeakMarker + " work note", WaitingFor: dashLeakMarker + " waited"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,6 +341,8 @@ func newDashLeakFixture(t *testing.T) (*dashLeakFixture, *httptest.Server) {
 	// Repository activity and its AI summary in the space.
 	for _, meta := range []map[string]any{
 		{"kind": "repo_daily", "repo": "org/p-leak", "date": time.Now().Format("2006-01-02"), "stats": map[string]any{"commits": 1}},
+		{"kind": "project_status", "project": "p-leak", "status": map[string]any{"headline": dashLeakMarker + " headline", "progress": dashLeakMarker + " p", "stuck": "s", "next": "n",
+			"refs": []map[string]any{{"id": "wt-x", "title": dashLeakMarker + " ref"}}, "as_of": "2026-01-02T03:04:05Z"}},
 		{"kind": "repo_status", "repo": "org/p-leak", "status": map[string]any{"about": dashLeakMarker + " about", "progress": "p", "now": dashLeakMarker + " now",
 			"concerns": []map[string]any{{"text": dashLeakMarker + " concern", "refs": []map[string]any{{"number": 1, "title": "t", "url": "https://example.com/1"}}}}}},
 	} {

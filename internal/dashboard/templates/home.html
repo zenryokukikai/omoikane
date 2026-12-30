@@ -28,11 +28,8 @@
 {{end}}
 
 <h2>止まっている仕事{{if $o.Stuck}}({{len $o.Stuck}}){{end}}</h2>
-{{if $o.Stuck}}
-<ul class="work-list">{{range $i, $s := $o.Stuck}}{{if lt $i 5}}{{template "work-stuck" (dict "S" $s "C" $)}}{{end}}{{end}}</ul>
-{{if gt (len $o.Stuck) 5}}<details class="work-fold"><summary>残りを見る</summary>
-  <ul class="work-list">{{range $i, $s := $o.Stuck}}{{if ge $i 5}}{{template "work-stuck" (dict "S" $s "C" $)}}{{end}}{{end}}</ul></details>{{end}}
-{{else}}<p class="muted">停止中、期限切れ、7日以上報告のない仕事はありません。</p>{{end}}
+{{template "work-stuck-groups" .}}
+{{if not $o.Stuck}}<p class="muted">停止中、期限切れ、7日以上報告のない仕事はありません。</p>{{end}}
 
 {{with $o.Arrivals}}
 <h2>あなたに届いたこと{{if .Told}}({{len .Told}}){{end}}</h2>
@@ -46,13 +43,15 @@
 
 <h2>プロジェクトの状況</h2>
 <p class="work-legend"><span class="work-seg-done"></span>完了 <span class="work-seg-doing"></span>進行中 <span class="work-seg-stopped"></span>停止中・判断待ち <span class="work-seg-todo"></span>これから</p>
+<p class="work-meta">太字の下の文は、AI が仕事の記録と GitHub からまとめたものです。くわしい内容と時点は、開いた先にあります。</p>
 {{range $o.Lines}}
 <a class="work-bar-row work-line" href="/work/{{.P.ProjectID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">
   <span class="work-bar-name">{{.P.Name}}</span>
   <span class="work-meta">完了 {{.P.Done}} / 全 {{.P.Total}} 件{{with index .P.Counts "needs_decision"}} · <b>判断待ち {{.}}</b>{{end}}{{with index .P.Counts "blocked"}} · <b>停止中 {{.}}</b>{{end}}</span>
   <span class="work-bar">{{range (projectBar .P).Segs}}{{if .N}}<span class="work-seg-{{.Kind}}" style="flex-grow: {{.N}}" title="{{.Label}} {{.N}}件"></span>{{end}}{{end}}</span>
-  {{with .P.LastReport}}{{if .Now}}<span class="work-line-now">{{trunc .Now 80}}</span>{{end}}{{end}}
-  <span class="work-meta">{{with .P.LastReport}}最後の報告 {{ago .CreatedAt}}{{else}}報告はまだありません{{end}}{{if .Repos}} · {{$o.RepoDays}}日間に commit {{.Commits}}・PR 取り込み {{.Merged}}{{end}}</span>
+  {{if .Status}}<span class="work-line-now">{{.Status.Headline}}</span>
+  {{else}}{{with .P.LastReport}}{{if .Now}}<span class="work-line-now">最後の報告: {{trunc .Now 80}}</span>{{end}}{{end}}{{end}}
+  <span class="work-meta">{{with .P.LastReport}}最後の報告 {{ago .CreatedAt}}{{else}}報告はまだありません{{end}}{{if .Repos}} · {{$o.CompareDays}}日間に commit {{.Week.Commits}}(前の{{$o.CompareDays}}日間 {{.Week.PrevCommits}}){{end}}</span>
 </a>
 {{else}}<p class="muted">進行中のプロジェクトはありません。</p>{{end}}
 {{if $o.Unregistered}}
@@ -173,13 +172,6 @@
 {{template "work-js" .}}
 {{end}}
 
-{{define "work-stuck"}}
-<li class="work-task"><span class="work-st work-st-blocked">{{.S.Why}}</span><div class="work-task-main">
-  <a href="/work/tasks/{{.S.T.ID}}{{if .C.Token}}?token={{urlq .C.Token}}{{end}}">{{.S.T.Title}}</a>
-  {{if .S.T.StatusNote}}<div class="work-note">{{.S.T.StatusNote}}</div>{{end}}
-  <div class="work-meta">{{.C.Work.ProjectName .S.T.ProjectID}}{{if .S.T.Assignee}} · {{.C.Work.Who .S.T.Assignee}}{{end}}{{if .S.T.DueOn}} · 期限 {{.S.T.DueOn}}{{end}} · 最後の報告 {{ago .S.Since}}</div>
-</div></li>
-{{end}}
 {{define "arrival"}}
 <li class="work-task"><span class="work-st">{{.Source}}</span><div class="work-task-main">
   <div class="work-note">{{.Text}}</div>

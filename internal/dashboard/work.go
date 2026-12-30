@@ -29,9 +29,11 @@ import (
 type workView struct {
 	Active   []*store.WorkProject
 	Finished []*store.WorkProject
-	Decision []*store.WorkTask // needs_decision, across active projects
-	Blocked  []*store.WorkTask
-	OffBoard []*store.Project // existing projects not on the board
+	Decision []*store.WorkTask                  // needs_decision, across active projects
+	Stuck    []overview.StuckGroup              // by who or what it waits for
+	Moving   []*store.WorkTask                  // project page: neither stuck nor waiting for a decision
+	Status   map[string]*overview.ProjectStatus // AI summary by project id
+	OffBoard []*store.Project                   // existing projects not on the board
 
 	Project   *store.WorkProject
 	Tasks     []*store.WorkTask // finished and cancelled ones (Open is in Project)
@@ -122,7 +124,7 @@ func (h *Handler) workPage(w http.ResponseWriter, r *http.Request) {
 		workFail(w, r, err)
 		return
 	}
-	onBoard := map[string]bool{}
+	onBoard, active := map[string]bool{}, []*store.WorkTask{}
 	for _, p := range board {
 		onBoard[p.ProjectID] = true
 		v.projectNames[p.ProjectID] = p.Name
@@ -131,15 +133,9 @@ func (h *Handler) workPage(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		v.Active = append(v.Active, p)
-		for _, t := range p.Open {
-			switch t.Status {
-			case store.WorkNeedsDecision:
-				v.Decision = append(v.Decision, t)
-			case store.WorkBlocked:
-				v.Blocked = append(v.Blocked, t)
-			}
-		}
+		active = append(active, p.Open...)
 	}
+	v.sortOpen(active)
 	all, err := h.Store.ListProjects(ctx)
 	if err != nil {
 		workFail(w, r, err)
@@ -154,8 +150,36 @@ func (h *Handler) workPage(w http.ResponseWriter, r *http.Request) {
 		workFail(w, r, err)
 		return
 	}
-	v.Stats = newWorkStats(v, allTasks(board), nil, workStatsFilter{})
+	reports, err := h.Store.ListWorkReports(ctx, store.WorkFilter{Limit: -1})
+	if err != nil {
+		workFail(w, r, err)
+		return
+	}
+	if v.Status, err = overview.ProjectStatuses(ctx, h.Store, reports); err != nil {
+		workFail(w, r, err)
+		return
+	}
+	v.Stats = newWorkStats(v, allTasks(board), reports, workStatsFilter{token: r.URL.Query().Get("token")})
 	h.renderWork(w, r, "work", "仕事", v)
+}
+
+// sortOpen splits unfinished tasks by what has to happen: a decision,
+// someone else's move, or nothing.
+func (v *workView) sortOpen(open []*store.WorkTask) {
+	stuck := overview.StuckWork(open, v.Who)
+	v.Stuck = overview.GroupStuck(stuck)
+	held := map[string]bool{}
+	for _, s := range stuck {
+		held[s.T.ID] = true
+	}
+	for _, t := range open {
+		switch {
+		case t.Status == store.WorkNeedsDecision:
+			v.Decision = append(v.Decision, t)
+		case !held[t.ID]:
+			v.Moving = append(v.Moving, t)
+		}
+	}
 }
 
 // loadWork fills the reports and artifacts shared by both detail pages.
@@ -198,7 +222,15 @@ func (h *Handler) workProjectPage(w http.ResponseWriter, r *http.Request) {
 		workFail(w, r, err)
 		return
 	}
-	v.Stats = newWorkStats(v, tasks, all, workStatsFilter{})
+	v.sortOpen(p.Open)
+	if v.Status, err = overview.ProjectStatuses(ctx, h.Store, all); err != nil {
+		workFail(w, r, err)
+		return
+	}
+	v.Stats = newWorkStats(v, tasks, all, workStatsFilter{Project: id, token: r.URL.Query().Get("token")})
+	if m := v.Stats.Metrics; len(m) > 2 {
+		v.Stats.Metrics, v.Stats.MoreMetrics = m[:2], m[2:]
+	}
 	if v.Decided, err = h.Store.ListWorkDecided(ctx, id); err != nil {
 		workFail(w, r, err)
 		return
@@ -214,6 +246,7 @@ func (h *Handler) workProjectPage(w http.ResponseWriter, r *http.Request) {
 			v.Repos = append(v.Repos, a)
 		}
 	}
+	v.Stats.addWeek(overview.WeekOf(v.Repos), "#repos")
 	if v.Entries, _, err = h.Store.ListEntries(ctx, store.EntryFilter{ProjectID: id, ExcludeTypes: librarianTypes, Limit: 8}); err != nil {
 		workFail(w, r, err)
 		return

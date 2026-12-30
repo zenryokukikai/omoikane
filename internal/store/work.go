@@ -58,7 +58,8 @@ type WorkTask struct {
 	CreatedAt   time.Time     `json:"created_at"`
 	UpdatedAt   time.Time     `json:"updated_at"`
 	CompletedAt *time.Time    `json:"completed_at,omitempty"`
-	AskedBy     string        `json:"-"` // who wrote the needs_decision question
+	WaitingFor  string        `json:"waiting_for,omitempty"` // blocked: who or what has to move first
+	AskedBy     string        `json:"-"`                     // who wrote the needs_decision question
 	// LastReport is filled by ListWorkTasks.
 	LastReport *WorkReport `json:"last_report,omitempty"`
 }
@@ -123,6 +124,17 @@ func checkWorkNote(status, note string) error {
 	return nil
 }
 
+// checkWaitingFor: stopped work is listed by who can get it moving again.
+func checkWaitingFor(status, who string) error {
+	if status == WorkBlocked && who == "" {
+		return fmt.Errorf(`%w: status blocked needs waiting_for: the short name of the person or thing it waits for, the same each time, e.g. "waiting_for":"Bob" (the reason goes in status_note)`, ErrInvalidInput)
+	}
+	if status != WorkBlocked && who != "" {
+		return fmt.Errorf("%w: waiting_for goes with status blocked", ErrInvalidInput)
+	}
+	return nil
+}
+
 // checkDecision: a decision belongs to needs_decision and only there.
 func checkDecision(status string, d *WorkDecision) error {
 	if status == WorkNeedsDecision {
@@ -143,6 +155,7 @@ type WorkTaskPatch struct {
 	DoneWhen    *string       `json:"done_when"`
 	Status      *string       `json:"status"`
 	StatusNote  *string       `json:"status_note"`
+	WaitingFor  *string       `json:"waiting_for"`
 	Decision    *WorkDecision `json:"decision"`
 	Assignee    *string       `json:"assignee"`
 	DueOn       *string       `json:"due_on"`
@@ -417,18 +430,18 @@ func (s *Store) fillWorkProject(ctx context.Context, p *WorkProject) error {
 // ---- tasks -----------------------------------------------------------
 
 const workTaskCols = `t.id, t.project_id, t.space_id, t.title, t.description, t.done_when, t.status, t.status_note,
-	t.assignee, t.due_on, t.created_by, t.created_at, t.updated_at, t.completed_at, t.asked_by, t.decision`
+	t.assignee, t.due_on, t.created_by, t.created_at, t.updated_at, t.completed_at, t.asked_by, t.decision, t.waiting_for`
 
 // workTaskDst lists the scan targets matching workTaskCols.
 func workTaskDst(t *WorkTask) []any {
 	return []any{&t.ID, &t.ProjectID, &t.SpaceID, &t.Title, &t.Description, &t.DoneWhen, &t.Status, &t.StatusNote,
-		&t.Assignee, &t.DueOn, &t.CreatedBy, &t.CreatedAt, &t.UpdatedAt, &t.CompletedAt, &t.AskedBy, decisionDst{&t.Decision}}
+		&t.Assignee, &t.DueOn, &t.CreatedBy, &t.CreatedAt, &t.UpdatedAt, &t.CompletedAt, &t.AskedBy, decisionDst{&t.Decision}, &t.WaitingFor}
 }
 
 // CreateWorkTask adds a task and puts its project on the board (active).
 func (s *Store) CreateWorkTask(ctx context.Context, t *WorkTask) (*WorkTask, error) {
 	t.Title, t.Description = strings.TrimSpace(t.Title), strings.TrimSpace(t.Description)
-	t.DoneWhen, t.StatusNote = strings.TrimSpace(t.DoneWhen), strings.TrimSpace(t.StatusNote)
+	t.DoneWhen, t.StatusNote, t.WaitingFor = strings.TrimSpace(t.DoneWhen), strings.TrimSpace(t.StatusNote), strings.TrimSpace(t.WaitingFor)
 	var missing []string
 	for _, f := range [][2]string{
 		{t.Title, "title"}, {t.Description, "description (what it is for)"}, {t.DoneWhen, "done_when (how to tell it is finished)"},
@@ -451,6 +464,9 @@ func (s *Store) CreateWorkTask(ctx context.Context, t *WorkTask) (*WorkTask, err
 		return nil, err
 	}
 	if err := checkWorkNote(t.Status, t.StatusNote); err != nil {
+		return nil, err
+	}
+	if err := checkWaitingFor(t.Status, t.WaitingFor); err != nil {
 		return nil, err
 	}
 	if err := checkDecision(t.Status, t.Decision); err != nil {
@@ -484,10 +500,10 @@ func (s *Store) CreateWorkTask(ctx context.Context, t *WorkTask) (*WorkTask, err
 	defer tx.Rollback() //nolint:errcheck
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO work_tasks(id, project_id, space_id, title, description, done_when, status, status_note,
-		                       assignee, due_on, created_by, created_at, updated_at, completed_at, asked_by, decision)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                       assignee, due_on, created_by, created_at, updated_at, completed_at, asked_by, decision, waiting_for)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, t.ProjectID, t.SpaceID, t.Title, t.Description, t.DoneWhen, t.Status, t.StatusNote,
-		t.Assignee, t.DueOn, t.CreatedBy, now, now, completed, t.CreatedBy, t.Decision.column()); err != nil {
+		t.Assignee, t.DueOn, t.CreatedBy, now, now, completed, t.CreatedBy, t.Decision.column(), t.WaitingFor); err != nil {
 		return nil, translateErr(err)
 	}
 	if workOver(t.Status) {
@@ -576,7 +592,7 @@ func (s *Store) UpdateWorkTask(ctx context.Context, id, by string, p WorkTaskPat
 	from, oldNote, oldDecision := t.Status, t.StatusNote, t.Decision
 	for _, f := range []struct{ dst, src *string }{
 		{&t.Title, p.Title}, {&t.Description, p.Description}, {&t.DoneWhen, p.DoneWhen}, {&t.Status, p.Status},
-		{&t.StatusNote, p.StatusNote}, {&t.Assignee, p.Assignee}, {&t.DueOn, p.DueOn},
+		{&t.StatusNote, p.StatusNote}, {&t.WaitingFor, p.WaitingFor}, {&t.Assignee, p.Assignee}, {&t.DueOn, p.DueOn},
 	} {
 		if f.src != nil {
 			*f.dst = strings.TrimSpace(*f.src)
@@ -597,6 +613,9 @@ func (s *Store) UpdateWorkTask(ctx context.Context, id, by string, p WorkTaskPat
 	if changed && p.StatusNote == nil {
 		t.StatusNote = "" // the note explained the previous status
 	}
+	if changed && p.WaitingFor == nil {
+		t.WaitingFor = ""
+	}
 	if changed {
 		t.Decision = nil
 	}
@@ -609,6 +628,12 @@ func (s *Store) UpdateWorkTask(ctx context.Context, id, by string, p WorkTaskPat
 	}
 	asking := changed || t.StatusNote != oldNote || t.Decision.column() != oldDecision.column()
 	reporting := asking || !p.WorkProgress.empty()
+	// Filling it in on work stopped earlier is an edit, not a report.
+	if reporting || p.WaitingFor != nil {
+		if err := checkWaitingFor(t.Status, t.WaitingFor); err != nil {
+			return nil, err
+		}
+	}
 	if reporting {
 		// Also on a question from before the format: the next report on it
 		// has to complete it.
@@ -632,8 +657,8 @@ func (s *Store) UpdateWorkTask(ctx context.Context, id, by string, p WorkTaskPat
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE work_tasks SET title = ?, description = ?, done_when = ?, status = ?, status_note = ?, assignee = ?,
-		       due_on = ?, updated_at = ?, completed_at = ?, asked_by = ?, decision = ? WHERE id = ?`,
-		t.Title, t.Description, t.DoneWhen, t.Status, t.StatusNote, t.Assignee, t.DueOn, now, t.CompletedAt, t.AskedBy, t.Decision.column(), id); err != nil {
+		       due_on = ?, updated_at = ?, completed_at = ?, asked_by = ?, decision = ?, waiting_for = ? WHERE id = ?`,
+		t.Title, t.Description, t.DoneWhen, t.Status, t.StatusNote, t.Assignee, t.DueOn, now, t.CompletedAt, t.AskedBy, t.Decision.column(), t.WaitingFor, id); err != nil {
 		return nil, translateErr(err)
 	}
 	if reporting {

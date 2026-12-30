@@ -103,7 +103,7 @@ func (h *Handler) workTaskCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var t store.WorkTask
-	if !decodeJSON(w, r, &t) || h.rejectIfSecrets(w, secrets.Doc{Title: t.Title, Body: t.Description + "\n" + t.DoneWhen, Symptom: t.StatusNote + "\n" + t.Decision.Text()}) {
+	if !decodeJSON(w, r, &t) || h.rejectIfSecrets(w, secrets.Doc{Title: t.Title, Body: t.Description + "\n" + t.DoneWhen, Symptom: t.StatusNote + "\n" + t.WaitingFor + "\n" + t.Decision.Text()}) {
 		return
 	}
 	t.CreatedBy = uid
@@ -157,7 +157,7 @@ func (h *Handler) workTaskPatch(w http.ResponseWriter, r *http.Request) {
 		}
 		return *s
 	}
-	if h.rejectIfSecrets(w, secrets.Doc{Title: val(p.Title), Body: val(p.Description) + "\n" + val(p.DoneWhen), Symptom: val(p.StatusNote) + "\n" + p.Decision.Text(), Resolution: progressText(p.WorkProgress)}) {
+	if h.rejectIfSecrets(w, secrets.Doc{Title: val(p.Title), Body: val(p.Description) + "\n" + val(p.DoneWhen), Symptom: val(p.StatusNote) + "\n" + val(p.WaitingFor) + "\n" + p.Decision.Text(), Resolution: progressText(p.WorkProgress)}) {
 		return
 	}
 	t, err := h.Store.UpdateWorkTask(httpCtx(r), chi.URLParam(r, "id"), uid, p)

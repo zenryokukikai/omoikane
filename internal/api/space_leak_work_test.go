@@ -8,7 +8,7 @@ import (
 )
 
 // plantWork puts a marked task, report and artifact in the space.
-func plantWork(t *testing.T, st *store.Store, spaceID string) (taskID, artifactID string) {
+func plantWork(t *testing.T, st *store.Store, spaceID string) (taskID, artifactID, answerID string) {
 	t.Helper()
 	ctx := context.Background()
 	goal, one := "goal", 1.0
@@ -28,7 +28,18 @@ func plantWork(t *testing.T, st *store.Store, spaceID string) (taskID, artifactI
 	if err := st.AddWorkArtifact(ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	return task.ID, a.ID
+	// The outsider asked, then lost sight of the space: the answer waiting
+	// for them must not ride in any of their responses.
+	asked, err := st.CreateWorkTask(ctx, &store.WorkTask{ProjectID: "p-leak", SpaceID: spaceID, CreatedBy: "u-outsider",
+		Title: leakMarker + " asked", Description: "x", DoneWhen: "x", Status: store.WorkNeedsDecision, StatusNote: leakMarker + " question"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ans, err := st.AnswerWorkTask(ctx, asked.ID, "u-member", "", leakMarker+" answer")
+	if err != nil || ans.AskedBy != "u-outsider" {
+		t.Fatalf("answer: %+v %v", ans, err)
+	}
+	return task.ID, a.ID, ans.ID
 }
 
 var leakCasesWork = []leakRow{
@@ -42,6 +53,9 @@ var leakCasesWork = []leakRow{
 	{name: "work task", method: "GET", path: "/v1/work/tasks/{worktask}", outsiderStatus: 404, memberSees: true},
 	{name: "work task patch", method: "PATCH", path: "/v1/work/tasks/{worktask}",
 		body: map[string]any{"assignee": "x"}, outsiderStatus: 404, memberSees: true},
+	{name: "work answer on hidden task", method: "POST", path: "/v1/work/tasks/{worktask}/answer",
+		body: map[string]any{"answer": "x"}, outsiderStatus: 404},
+	{name: "work answer receipt", method: "POST", path: "/v1/work/answers/{workanswer}/received", outsiderStatus: 404, memberSees: true},
 	{name: "work reports", method: "GET", path: "/v1/work/reports", outsiderStatus: 200, memberSees: true},
 	{name: "work reports of a hidden task", method: "GET", path: "/v1/work/reports?task_id={worktask}", outsiderStatus: 200, memberSees: true},
 	{name: "work report on hidden task", method: "POST", path: "/v1/work/reports",

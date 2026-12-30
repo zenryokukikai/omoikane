@@ -117,6 +117,7 @@ type leakFixture struct {
 	// Work tracking: a task and an artifact in the space.
 	workTaskID     string
 	workArtifactID string
+	workAnswerID   string
 }
 
 func newLeakFixture(t *testing.T) *leakFixture {
@@ -408,9 +409,9 @@ func newLeakFixture(t *testing.T) *leakFixture {
 		t.Fatal(err)
 	}
 
-	workTaskID, workArtifactID := plantWork(t, st, sp.ID)
+	workTaskID, workArtifactID, workAnswerID := plantWork(t, st, sp.ID)
 	return &leakFixture{
-		workTaskID: workTaskID, workArtifactID: workArtifactID,
+		workTaskID: workTaskID, workArtifactID: workArtifactID, workAnswerID: workAnswerID,
 		base: base, memberTok: memberTok, outsiderTok: outsiderTok,
 		adminTok: adminTok, st: st,
 		spaceID: sp.ID, groupID: g.ID, secretID: secretID, internalID: internalID,
@@ -464,6 +465,7 @@ func (f *leakFixture) expand(p string) string {
 		"{project}", "p-leak",
 		"{worktask}", f.workTaskID,
 		"{workartifact}", f.workArtifactID,
+		"{workanswer}", f.workAnswerID,
 	)
 	return f.base + r.Replace(p)
 }

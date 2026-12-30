@@ -6,6 +6,8 @@
 <p><span class="work-st work-st-{{$t.Status}}">{{workStatus $t.Status}}</span>
   <span class="work-meta">{{if $t.Assignee}}{{.Work.Who $t.Assignee}} · {{end}}{{if $t.DueOn}}期限 {{$t.DueOn}} · {{end}}最後の更新 {{ago $t.UpdatedAt}}</span></p>
 {{if $t.StatusNote}}<div class="banner work-note">{{$t.StatusNote}}</div>{{end}}
+{{if eq $t.Status "needs_decision"}}{{template "work-answer-form" $t}}{{end}}
+{{if .Work.Answers}}<h2>回答</h2>{{template "work-answers" .}}{{end}}
 <dl class="work-prog work-prog-top">
   {{with $t.LastReport}}<dt>今</dt><dd class="md">{{renderContent $.Ctx .Now $.Token}}</dd>
   {{if .Next}}<dt>次</dt><dd class="md">{{renderContent $.Ctx .Next $.Token}}</dd>{{end}}{{end}}

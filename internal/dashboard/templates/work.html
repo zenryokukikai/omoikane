@@ -10,8 +10,14 @@
     <a href="/work/tasks/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Title}}</a>
     {{if .StatusNote}}<div class="work-note">{{.StatusNote}}</div>{{end}}
     <div class="work-meta">{{$.Work.ProjectName .ProjectID}} · {{ago .UpdatedAt}}</div>
+    <details class="work-fold"><summary>回答する</summary>{{template "work-answer-form" .}}</details>
   </div></li>{{end}}
 </ul>
+{{end}}
+
+{{if .Work.Answers}}
+<h2>回答済み・まだ伝わっていないもの</h2>
+{{template "work-answers" .}}
 {{end}}
 
 {{if .Work.Blocked}}

@@ -160,6 +160,29 @@
 <div class="work-kpis">{{range .Work.Stats.KPIs}}<a class="work-kpi{{if .Warn}} work-kpi-warn{{end}}" href="{{.Link}}"><b>{{.N}}</b><span>{{.Label}}</span></a>{{end}}</div>
 {{end}}
 
+{{define "work-answer-form"}}
+<form class="work-form" onsubmit="return workSend(event, 'POST', '/v1/work/tasks/' + {{.ID}} + '/answer')">
+  <input type="hidden" name="question" value="{{.StatusNote}}">
+  <label>回答<textarea name="answer" rows="3" required></textarea></label>
+  <button type="submit" class="btn">回答を送る</button>
+  <div class="work-err" hidden></div>
+</form>
+{{end}}
+
+{{/* the receipt is the agent's own acknowledgement, not our sending */}}
+{{define "work-answers"}}
+{{range .Work.Answers}}
+<div class="work-report">
+  {{if not $.Work.Task}}<div class="work-task-main"><a href="/work/tasks/{{.TaskID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.TaskTitle}}</a></div>{{end}}
+  <dl class="work-prog"><dt>質問</dt><dd class="md">{{renderContent $.Ctx .Question $.Token}}</dd>
+    <dt>回答</dt><dd class="md">{{renderContent $.Ctx .Answer $.Token}}</dd></dl>
+  <div class="work-meta">{{ltime .AnsweredAt "md"}} · {{$.Work.Who .AnsweredBy}}</div>
+  {{if .ReceivedAt}}<div><span class="work-st work-st-done">受け取り済み</span> <span class="work-meta">{{$.Work.Who .ReceivedBy}} · {{ltime .ReceivedAt "md"}}</span></div>
+  {{else}}<div><span class="work-st">まだ伝わっていない</span> <span class="work-meta">質問したエージェントが次に omoikane を使ったときに伝わります</span></div>{{end}}
+</div>
+{{end}}
+{{end}}
+
 {{define "work-artifacts"}}
 {{if .Work.Artifacts}}
 <ul class="work-list">

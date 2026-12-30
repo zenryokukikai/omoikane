@@ -118,7 +118,12 @@ func (h *Handler) workTaskGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	arts, err := h.Store.ListWorkArtifacts(ctx, store.WorkFilter{TaskID: id})
-	workReply(w, http.StatusOK, map[string]any{"task": t, "reports": reports, "artifacts": arts}, err)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	answers, err := h.Store.ListWorkAnswers(ctx, store.WorkAnswerFilter{TaskID: id})
+	workReply(w, http.StatusOK, map[string]any{"task": t, "reports": reports, "artifacts": arts, "answers": answers}, err)
 }
 
 func (h *Handler) workTaskPatch(w http.ResponseWriter, r *http.Request) {

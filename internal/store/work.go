@@ -55,6 +55,7 @@ type WorkTask struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
 	CompletedAt *time.Time `json:"completed_at,omitempty"`
+	AskedBy     string     `json:"-"` // who wrote the needs_decision question
 	// LastReport is filled by ListWorkTasks.
 	LastReport *WorkReport `json:"last_report,omitempty"`
 }
@@ -392,12 +393,12 @@ func (s *Store) fillWorkProject(ctx context.Context, p *WorkProject) error {
 // ---- tasks -----------------------------------------------------------
 
 const workTaskCols = `t.id, t.project_id, t.space_id, t.title, t.description, t.done_when, t.status, t.status_note,
-	t.assignee, t.due_on, t.created_by, t.created_at, t.updated_at, t.completed_at`
+	t.assignee, t.due_on, t.created_by, t.created_at, t.updated_at, t.completed_at, t.asked_by`
 
 // workTaskDst lists the scan targets matching workTaskCols.
 func workTaskDst(t *WorkTask) []any {
 	return []any{&t.ID, &t.ProjectID, &t.SpaceID, &t.Title, &t.Description, &t.DoneWhen, &t.Status, &t.StatusNote,
-		&t.Assignee, &t.DueOn, &t.CreatedBy, &t.CreatedAt, &t.UpdatedAt, &t.CompletedAt}
+		&t.Assignee, &t.DueOn, &t.CreatedBy, &t.CreatedAt, &t.UpdatedAt, &t.CompletedAt, &t.AskedBy}
 }
 
 // CreateWorkTask adds a task and puts its project on the board (active).
@@ -453,10 +454,10 @@ func (s *Store) CreateWorkTask(ctx context.Context, t *WorkTask) (*WorkTask, err
 	defer tx.Rollback() //nolint:errcheck
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO work_tasks(id, project_id, space_id, title, description, done_when, status, status_note,
-		                       assignee, due_on, created_by, created_at, updated_at, completed_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                       assignee, due_on, created_by, created_at, updated_at, completed_at, asked_by)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, t.ProjectID, t.SpaceID, t.Title, t.Description, t.DoneWhen, t.Status, t.StatusNote,
-		t.Assignee, t.DueOn, t.CreatedBy, now, now, completed); err != nil {
+		t.Assignee, t.DueOn, t.CreatedBy, now, now, completed, t.CreatedBy); err != nil {
 		return nil, translateErr(err)
 	}
 	if workOver(t.Status) {
@@ -575,6 +576,9 @@ func (s *Store) UpdateWorkTask(ctx context.Context, id, by string, p WorkTaskPat
 			return nil, err
 		}
 	}
+	if t.Status == WorkNeedsDecision && (changed || t.StatusNote != oldNote) {
+		t.AskedBy = by
+	}
 	now := time.Now().UTC()
 	if t.Status != WorkDone {
 		t.CompletedAt = nil
@@ -583,8 +587,8 @@ func (s *Store) UpdateWorkTask(ctx context.Context, id, by string, p WorkTaskPat
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE work_tasks SET title = ?, description = ?, done_when = ?, status = ?, status_note = ?, assignee = ?,
-		       due_on = ?, updated_at = ?, completed_at = ? WHERE id = ?`,
-		t.Title, t.Description, t.DoneWhen, t.Status, t.StatusNote, t.Assignee, t.DueOn, now, t.CompletedAt, id); err != nil {
+		       due_on = ?, updated_at = ?, completed_at = ?, asked_by = ? WHERE id = ?`,
+		t.Title, t.Description, t.DoneWhen, t.Status, t.StatusNote, t.Assignee, t.DueOn, now, t.CompletedAt, t.AskedBy, id); err != nil {
 		return nil, translateErr(err)
 	}
 	if reporting {

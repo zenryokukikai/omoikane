@@ -16,6 +16,7 @@ import (
 	"github.com/zenryokukikai/omoikane/dist/samples"
 	"github.com/zenryokukikai/omoikane/internal/overview"
 	"github.com/zenryokukikai/omoikane/internal/store"
+	"github.com/zenryokukikai/omoikane/internal/textcut"
 	"github.com/zenryokukikai/omoikane/internal/version"
 )
 
@@ -37,7 +38,8 @@ func New(s *store.Store, open bool) (*Handler, error) {
 // actually hit.
 func newFromFS(s *store.Store, open bool, fsys fs.FS) (*Handler, error) {
 	funcs := template.FuncMap{
-		"trunc": trunc,
+		"trunc":   textcut.Runes,
+		"initial": initial,
 		// replyAuthor names the author of the comment a reply points
 		// at, for the ↪ indicator inside threads (reply-to-reply).
 		"replyAuthor": func(all []*store.EntryComment, id string) string {

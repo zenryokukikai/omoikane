@@ -51,7 +51,7 @@
   <span class="work-bar-name">{{.P.Name}}</span>
   <span class="work-meta">完了 {{.P.Done}} / 全 {{.P.Total}} 件{{with index .P.Counts "needs_decision"}} · <b>判断待ち {{.}}</b>{{end}}{{with index .P.Counts "blocked"}} · <b>停止中 {{.}}</b>{{end}}</span>
   <span class="work-bar">{{range (projectBar .P).Segs}}{{if .N}}<span class="work-seg-{{.Kind}}" style="flex-grow: {{.N}}" title="{{.Label}} {{.N}}件"></span>{{end}}{{end}}</span>
-  {{with .P.LastReport}}{{if .Now}}<span class="work-line-now">{{trunc .Now 110}}</span>{{end}}{{end}}
+  {{with .P.LastReport}}{{if .Now}}<span class="work-line-now">{{trunc .Now 80}}</span>{{end}}{{end}}
   <span class="work-meta">{{with .P.LastReport}}最後の報告 {{ago .CreatedAt}}{{else}}報告はまだありません{{end}}{{if .Repos}} · {{$o.RepoDays}}日間に commit {{.Commits}}・PR 取り込み {{.Merged}}{{end}}</span>
 </a>
 {{else}}<p class="muted">進行中のプロジェクトはありません。</p>{{end}}
@@ -189,7 +189,7 @@
 {{define "work-change"}}
 <li class="work-task"><span class="work-st">{{.X.Kind}}</span><div class="work-task-main">
   <a href="{{.X.Link}}{{if .C.Token}}?token={{urlq .C.Token}}{{end}}">{{.X.Title}}</a>
-  {{if .X.Text}}<div class="work-note">{{trunc .X.Text 120}}</div>{{end}}
+  {{if .X.Text}}<div class="work-note">{{trunc .X.Text 80}}</div>{{end}}
   <div class="work-meta">{{with .C.Work.ProjectName .X.Project}}{{.}} · {{end}}{{ago .X.At}}{{if .X.By}} · {{.C.Work.Who .X.By}}{{end}}</div>
 </div></li>
 {{end}}

@@ -11,7 +11,7 @@ import (
 )
 
 // ----------------------------------------------------------------------
-// Small template-func helpers shared across pages (talkAgentName, trunc,
+// Small template-func helpers shared across pages (talkAgentName, initial,
 // ltime, deref) and the [[X-XXXX]] wiki-link rendering (wikiLinks +
 // wikiHref). mentionRenderRE lives here too — its consumer is
 // renderContent in markdown.go.
@@ -26,11 +26,15 @@ func talkAgentName() string {
 	return "コンシェルジュ"
 }
 
-func trunc(s string, n int) string {
-	if len(s) <= n {
-		return s
+// initial is the first character of the first non-empty name, for an
+// avatar without a picture.
+func initial(names ...string) string {
+	for _, n := range names {
+		if r := []rune(n); len(r) > 0 {
+			return string(r[0])
+		}
 	}
-	return s[:n] + "…"
+	return ""
 }
 
 // ltime emits a <time> element the layout localizer rewrites into the

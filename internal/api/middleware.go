@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/zenryokukikai/omoikane/internal/store"
+	"github.com/zenryokukikai/omoikane/internal/textcut"
 )
 
 type ctxKey int
@@ -163,7 +164,7 @@ func Audit(s *store.Store, logger *slog.Logger) func(http.Handler) http.Handler 
 				if _, err := io.Copy(&buf, cap); err == nil {
 					b := buf.Bytes()
 					if len(b) > maxRead {
-						summary = string(b[:maxRead]) + "...(truncated)"
+						summary = textcut.Bytes(string(b), maxRead) + "...(truncated)"
 					} else {
 						summary = string(b)
 					}

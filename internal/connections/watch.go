@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/zenryokukikai/omoikane/internal/textcut"
 )
 
 // WatchItem is one new arrival, shaped for the judge.
@@ -54,7 +56,7 @@ func clip(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return cutUTF8(s, n) + "…"
+	return textcut.Bytes(s, n) + "…"
 }
 
 // CollectNew gathers arrivals since the given cursors. A source whose

@@ -37,7 +37,7 @@
     <div class="work-meta">{{if .Assignee}}{{$.Work.Who .Assignee}} · {{end}}{{ago .UpdatedAt}}</div>
   </div></div>
   {{end}}{{end}}
-  {{with .LastReport}}<div class="work-last">{{if not .TaskID}}{{trunc .Now 160}}<br>{{end}}<span class="work-meta">最後の報告 {{ago .CreatedAt}} · {{$.Work.Who .CreatedBy}}</span></div>
+  {{with .LastReport}}<div class="work-last">{{if not .TaskID}}{{trunc .Now 100}}<br>{{end}}<span class="work-meta">最後の報告 {{ago .CreatedAt}} · {{$.Work.Who .CreatedBy}}</span></div>
   {{else}}{{with .LastActivityAt}}<div class="work-last work-meta">最後の更新 {{ago .}}(報告はまだありません)</div>{{end}}{{end}}
 </section>
 {{else}}

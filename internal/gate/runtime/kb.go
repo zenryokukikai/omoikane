@@ -39,6 +39,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/zenryokukikai/omoikane/internal/textcut"
 )
 
 // Librarian is one row of GET /v1/gateway/librarians: an ACTIVE
@@ -210,7 +212,7 @@ func truncateBody(b []byte, n int) string {
 	if len(b) <= n {
 		return string(b)
 	}
-	return string(b[:n]) + "…"
+	return textcut.Bytes(string(b), n) + "…"
 }
 
 func (k *httpKB) ListLibrarians(ctx context.Context) ([]Librarian, error) {

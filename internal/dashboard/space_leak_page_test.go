@@ -326,6 +326,14 @@ func newDashLeakFixture(t *testing.T) (*dashLeakFixture, *httptest.Server) {
 		URL: "https://example.com/x", CreatedBy: "u-member"}); err != nil {
 		t.Fatal(err)
 	}
+	asked, err := st.CreateWorkTask(ctx, &store.WorkTask{ProjectID: "p-leak", SpaceID: sp.ID, CreatedBy: "u-outsider",
+		Title: dashLeakMarker + " asked", Description: "x", DoneWhen: "x", Status: store.WorkNeedsDecision, StatusNote: dashLeakMarker + " question"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AnswerWorkTask(ctx, asked.ID, "u-member", "", dashLeakMarker+" answer"); err != nil {
+		t.Fatal(err)
+	}
 	return &dashLeakFixture{
 		workTaskID: wt.ID,
 		st:         st, memberTok: memberTok, outsiderTok: outsiderTok, adminTok: adminTok,

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -44,13 +45,11 @@ const (
 )
 
 func writeError(w http.ResponseWriter, status int, code, message string, details any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
 	env := Envelope{}
 	env.Error.Code = code
 	env.Error.Message = message
 	env.Error.Details = details
-	_ = json.NewEncoder(w).Encode(env)
+	writeJSON(w, status, env)
 }
 
 // writeStoreError translates store sentinels into appropriate HTTP responses.
@@ -72,8 +71,11 @@ func writeStoreError(w http.ResponseWriter, err error) {
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
+	var buf bytes.Buffer
 	if body != nil {
-		_ = json.NewEncoder(w).Encode(body)
+		_ = json.NewEncoder(&buf).Encode(body)
 	}
+	out := withNotice(w, buf.Bytes())
+	w.WriteHeader(status)
+	_, _ = w.Write(out)
 }

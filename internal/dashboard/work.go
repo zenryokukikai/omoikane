@@ -36,6 +36,7 @@ type workView struct {
 	Task      *store.WorkTask
 	Reports   []*store.WorkReport
 	Artifacts []*store.WorkArtifact
+	Answers   []*store.WorkAnswer // of the task; on the board, those not received yet
 
 	Stats *workStats // /work-stats; the project and task pages use its charts
 
@@ -158,6 +159,10 @@ func (h *Handler) workPage(w http.ResponseWriter, r *http.Request) {
 			v.OffBoard = append(v.OffBoard, p)
 		}
 	}
+	if v.Answers, err = h.Store.ListWorkAnswers(ctx, store.WorkAnswerFilter{Waiting: true}); err != nil {
+		workFail(w, r, err)
+		return
+	}
 	v.Stats = newWorkStats(v, allTasks(board), nil, workStatsFilter{})
 	h.renderWork(w, r, "work", "仕事", v)
 }
@@ -219,6 +224,10 @@ func (h *Handler) workTaskPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v.Task = t
+	if v.Answers, err = h.Store.ListWorkAnswers(ctx, store.WorkAnswerFilter{TaskID: id}); err != nil {
+		workFail(w, r, err)
+		return
+	}
 	for _, r := range v.Reports {
 		if r.Now != "" {
 			t.LastReport = r

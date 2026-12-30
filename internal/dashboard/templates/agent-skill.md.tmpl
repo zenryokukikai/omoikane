@@ -515,6 +515,17 @@ curl -s -H "$AUTH" "$KB_URL/v1/work/artifacts?project_id=<id>"
   out abbreviations and version numbers ("v14" -> "the 14th reading model,
   now in training"), and never refer to a list the reader cannot see
   ("item 2").
+- **After `needs_decision`, come back for the answer.** People answer on
+  the page; nobody can call you, so check: any JSON response you get from
+  this server carries `work_answers_for_you` while an answer to a question
+  of yours is waiting, and `GET /v1/work/tasks/<task>` lists `answers`.
+  Look again when you start a session and before you end one.
+  1. If the task is yours (agents may share a token; leave the answers to
+     other tasks alone), acknowledge it: `POST /v1/work/answers/<id>/received` (no body). The
+     page then shows the person that it reached you; until then the notice
+     repeats.
+  2. Resume the work and report: the answer put the task back to `todo`,
+     so set `doing` with `now` and `next`.
 - Progress is counted from finished tasks, so split work into tasks whose
   end can be checked. Mark `done` only what you verified.
 - Reports are append-only; correct a wrong one with a new one.

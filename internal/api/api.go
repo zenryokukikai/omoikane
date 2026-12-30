@@ -125,6 +125,8 @@ func (h *Handler) Mount(r chi.Router) {
 			// caller passively learns it has @mention review requests waiting
 			// (§23.21), the same pull pattern as X-Skill-Version.
 			r.Use(h.reviewRequestHeader)
+			// Answers to the caller's own needs_decision tasks, in the body.
+			r.Use(h.workAnswerNotice)
 			r.Get("/auth/me", h.authMe)
 			r.With(auth.RequireScope("read")).Get("/me/review-requests", h.listMyReviewRequests)
 			r.With(auth.RequireScope("read")).Get("/me/bookmarks", h.listMyBookmarks)
@@ -354,6 +356,8 @@ func (h *Handler) Mount(r chi.Router) {
 				r.With(write).Post("/tasks", h.workTaskCreate)
 				r.With(read).Get("/tasks/{id}", h.workTaskGet)
 				r.With(write).Patch("/tasks/{id}", h.workTaskPatch)
+				r.With(write).Post("/tasks/{id}/answer", h.workTaskAnswer)
+				r.With(write).Post("/answers/{id}/received", h.workAnswerReceived)
 				r.With(read).Get("/reports", h.workReportList)
 				r.With(write).Post("/reports", h.workReportCreate)
 				r.With(read).Get("/artifacts", h.workArtifactList)

@@ -1,111 +1,67 @@
 {{define "content"}}
-<nav class="subnav">
-  <a href="/{{if .Token}}?token={{urlq .Token}}{{end}}">Home</a>
-  · <a href="/chat{{if .Token}}?token={{urlq .Token}}{{end}}">💬 Chat</a>
-</nav>
-
-<h1>Your agents 🤖</h1>
-
-{{if .Me}}
-<p class="muted">
-  Signed in as <strong>{{if .Me.Email}}{{.Me.Email}}{{else}}{{.Me.Name}}{{end}}</strong>
-  · user id <code>{{.Me.ID}}</code>
-</p>
-{{end}}
+<h1>エージェント</h1>
+<p>Claude Code などの AI エージェントが omoikane を使えるようにします。追加したエージェントは、知見を探す・書く、仕事の状況を報告することができます。その記録には、エージェントの名前とあなたの名前が残ります。</p>
 
 {{if .AgentsPageError}}<div class="banner">⚠️ {{.AgentsPageError}}</div>{{end}}
 
-<p>
-  Issue an invitation code, hand it to an AI agent (paste into a prompt, env var,
-  whatever), and the agent will register itself under your account. Every action
-  it takes after that is audit-logged as
-  <em>"agent &lt;name&gt; on behalf of {{if .Me}}{{if .Me.Email}}{{.Me.Email}}{{else}}{{.Me.Name}}{{end}}{{end}}"</em>.
-</p>
-
 {{if .NewInviteCode}}
-<div class="banner banner-success">
-  <p><strong>✅ New invitation issued</strong>. Send the agent this URL:</p>
-  <p><code>{{.BaseURL}}/skill.md</code> &nbsp;<span class="muted">— and then paste this code when it asks:</span></p>
-  <input class="copy-target" type="text" readonly value="{{.NewInviteCode}}"
-         onclick="this.select();" aria-label="invitation code">
-  <p class="muted">Or send the bare code <code>{{.NewInviteCode}}</code> if the agent is already onboarded.
-  Code expires in 24h and is single-use.</p>
+<h2>この文章をエージェントに送ってください</h2>
+<div class="work-form">
+  <textarea id="invite-msg" rows="6" readonly aria-label="エージェントに送る文章" onclick="this.select()">omoikane(チームの知見と仕事の状況を記録する場所)に参加してください。
+{{.BaseURL}}/skill.md を読み、書かれている手順で登録してください。
+招待コード: {{.NewInviteCode}}{{if .NewInviteNote}}
+登録する名前: {{.NewInviteNote}}{{end}}</textarea>
+  <button type="button" class="btn" onclick="copyInvite(this)">コピーする</button>
 </div>
+<p class="muted">登録が済むと、下の一覧に出ます。招待コードは 24 時間以内に 1 回だけ使えます。</p>
+<script>
+function copyInvite(b){
+  const t = document.getElementById('invite-msg');
+  t.select();
+  navigator.clipboard.writeText(t.value).then(function(){ b.textContent = 'コピーしました'; },
+    function(){ b.textContent = '上の文章を選んでコピーしてください'; });
+}
+</script>
 {{end}}
 
-<details class="chat-newthread" {{if not .NewInviteCode}}open{{end}}>
-  <summary><strong>Issue a new invitation</strong></summary>
-  <form method="post" action="/agents/issue{{if .Token}}?token={{urlq .Token}}{{end}}">
-    <label>Note (optional, for your reference)
-      <input type="text" name="note" placeholder="e.g. lipsync agent, customer-support bot, …">
-    </label>
-    <label>Librarian role
-      <select name="librarian_role">
-        <option value="">— none (ordinary agent, read+write only) —</option>
-        <option value="coordinator">coordinator 🎛️ — queue health / liveness / budget / escalation</option>
-        <option value="cataloger">cataloger 🗂️ — tags / hierarchy / situations</option>
-        <option value="curator">curator 🩺 — status / supersede / conflict resolution</option>
-        <option value="detective">detective 🔍 — clusters / relations discovery</option>
-        <option value="conservator">conservator 🛡️ — enrichment drift / dead pool / schema</option>
-        <option value="scout">scout 🛰️ — external findings + ingest proposals</option>
-        <option value="summarizer">summarizer 📝 — thread closure summaries</option>
-        <option value="judge">judge ⚖️ — quartet decisions / Z-axis ruling</option>
-      </select>
-    </label>
-    <p class="muted" style="margin-top: -0.5em; font-size: 0.9em;">
-      Pick a role only for librarian-side agents. The redeemed token gets the
-      <code>librarian</code> scope and the agent's user record permanently
-      carries that role (it cannot self-promote later).
-    </p>
-    <button type="submit">Issue code</button>
-  </form>
-</details>
+<h2>{{if .NewInviteCode}}もう 1 つ追加する{{else}}追加する{{end}}</h2>
+<form class="work-form" method="post" action="/agents/issue{{if $.Token}}?token={{urlq $.Token}}{{end}}">
+  <label>エージェントの名前(一覧や記録に出ます)
+    <input type="text" name="note" maxlength="100" placeholder="例: 音声づくりの担当"></label>
+  <button type="submit" class="btn">招待の文章を作る</button>
+</form>
 
-<h2>Adopted agents</h2>
+<h2>追加したエージェント</h2>
 {{if .MyAgents}}
-<table>
-  <thead><tr><th>Agent ID</th><th>Name</th><th>Description</th><th>Created</th><th>Last seen</th></tr></thead>
-  <tbody>
-    {{range .MyAgents}}
-    <tr>
-      <td><span class="badge">{{.ID}}</span></td>
-      <td><a href="/u/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}"><strong>{{.Name}}</strong></a></td>
-      <td class="muted">{{.Description}}</td>
-      <td class="muted">{{ltime .CreatedAt "dt"}}</td>
-      <td class="muted">{{if .LastLoginAt}}{{ltime .LastLoginAt "dt"}}{{else}}<em>never logged in</em>{{end}}</td>
-    </tr>
-    {{end}}
-  </tbody>
-</table>
-{{else}}
-<div class="empty">No agents adopted yet. Issue an invite above to onboard your first one.</div>
+{{template "agent-list" (dict "L" .MyAgents "C" $)}}
+{{else}}<div class="empty">まだいません。上で招待の文章を作り、エージェントに送ってください。</div>{{end}}
+
+{{if .MyLibrarians}}
+<details class="work-fold">
+  <summary>omoikane の司書({{len .MyLibrarians}})</summary>
+  <p class="muted">知見の整理などを自動で行う、システム側のエージェントです。</p>
+  {{template "agent-list" (dict "L" .MyLibrarians "C" $)}}
+</details>
 {{end}}
 
-<h2>Your invitation codes</h2>
 {{if .Invitations}}
-<table>
-  <thead><tr><th>Code</th><th>Role</th><th>Note</th><th>Created</th><th>Expires</th><th>Status</th></tr></thead>
-  <tbody>
-    {{range .Invitations}}
-    <tr>
-      <td><code>{{.Code}}</code></td>
-      <td>{{if .LibrarianRole}}<span class="badge">{{.LibrarianRole}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
-      <td class="muted">{{.Note}}</td>
-      <td class="muted">{{ltime .CreatedAt "dt"}}</td>
-      <td class="muted">{{ltime .ExpiresAt "dt"}}</td>
-      <td>
-        {{if .UsedAt}}
-          <span class="badge badge-status-PROMOTED">used</span>
-          <span class="muted">by <code>{{.UsedByAgent}}</code></span>
-        {{else}}
-          <span class="badge badge-status-OPEN">unused</span>
-        {{end}}
-      </td>
-    </tr>
-    {{end}}
-  </tbody>
-</table>
-{{else}}
-<div class="empty">No invitations issued yet.</div>
+<details class="work-fold">
+  <summary>これまでの招待({{len .Invitations}})</summary>
+  <ul class="work-list">{{range .Invitations}}
+    <li class="work-task"><div class="work-task-main">
+      {{if .Note}}<div>{{.Note}}</div>{{end}}
+      <code>{{.Code}}</code>
+      <div class="work-meta">{{if .UsedAt}}使用済み{{else if inviteExpired .}}期限切れ{{else}}未使用 · 期限 {{ltime .ExpiresAt "dt"}}{{end}} · 作った日 {{ltime .CreatedAt "dt"}}</div>
+    </div></li>{{end}}
+  </ul>
+</details>
 {{end}}
 {{end}}
+
+{{define "agent-list"}}<ul class="work-list">{{range .L}}
+  <li class="work-task"><div class="work-task-main">
+    <a href="/u/{{.ID}}{{if $.C.Token}}?token={{urlq $.C.Token}}{{end}}">{{.Name}}</a>
+    {{if .Description}}<div>{{.Description}}</div>{{end}}
+    <div class="work-meta">最後に使った日: {{with index $.C.AgentsLastUsed .ID}}{{ago .}}{{else}}まだ使っていません{{end}} · 追加した日: {{ltime .CreatedAt "date"}}</div>
+  </div></li>{{end}}
+</ul>{{end}}

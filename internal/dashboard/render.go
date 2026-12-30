@@ -100,6 +100,7 @@ func newFromFS(s *store.Store, open bool, fsys fs.FS) (*Handler, error) {
 		"workStatus":     workStatusLabel,
 		"workStatuses":   func() []string { return store.WorkStatuses },
 		"ago":            ago,
+		"inviteExpired":  func(i *store.AgentInvitation) bool { return time.Now().After(i.ExpiresAt) },
 		// dict passes more than one value to a shared sub-template.
 		"dict": func(kv ...any) map[string]any {
 			m := map[string]any{}

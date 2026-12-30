@@ -28,7 +28,7 @@ func (h *Handler) agentsPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login?next="+next, http.StatusFound)
 		return
 	}
-	h.renderAgentsPage(w, r, tok.UserID, "", "")
+	h.renderAgentsPage(w, r, tok.UserID, nil, "")
 }
 
 // agentsIssue handles the "Issue a new invitation" form submission.
@@ -41,28 +41,24 @@ func (h *Handler) agentsIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := r.ParseForm(); err != nil {
-		h.renderAgentsPage(w, r, tok.UserID, "", "couldn't parse form: "+err.Error())
+		h.renderAgentsPage(w, r, tok.UserID, nil, "送られた内容を読めませんでした: "+err.Error())
 		return
 	}
 	note := strings.TrimSpace(r.FormValue("note"))
-	role := strings.TrimSpace(r.FormValue("librarian_role"))
-	if role != "" && !store.ValidLibrarianRoles[role] {
-		h.renderAgentsPage(w, r, tok.UserID, "",
-			"unknown librarian_role: "+role)
-		return
-	}
-	inv, err := h.Store.CreateAgentInvitation(r.Context(), tok.UserID, note, role)
+	// Ordinary agents only. Librarians are part of the system itself;
+	// their invitations come from POST /v1/admin/agent-invites.
+	inv, err := h.Store.CreateAgentInvitation(r.Context(), tok.UserID, note, "")
 	if err != nil {
-		h.renderAgentsPage(w, r, tok.UserID, "", "failed to issue: "+err.Error())
+		h.renderAgentsPage(w, r, tok.UserID, nil, "招待を作れませんでした: "+err.Error())
 		return
 	}
-	h.renderAgentsPage(w, r, tok.UserID, inv.Code, "")
+	h.renderAgentsPage(w, r, tok.UserID, inv, "")
 }
 
 // renderAgentsPage is the shared body used by both GET /agents and the
-// POST form result. `newCode` is non-empty exactly after a successful
+// POST form result. `issued` is non-nil exactly after a successful
 // issue and gets called out at the top of the page.
-func (h *Handler) renderAgentsPage(w http.ResponseWriter, r *http.Request, userID, newCode, errMsg string) {
+func (h *Handler) renderAgentsPage(w http.ResponseWriter, r *http.Request, userID string, issued *store.AgentInvitation, errMsg string) {
 	invites, err := h.Store.ListAgentInvitations(r.Context(), userID)
 	if err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -73,18 +69,32 @@ func (h *Handler) renderAgentsPage(w http.ResponseWriter, r *http.Request, userI
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	used, err := h.Store.TokensLastUsed(r.Context(), userID)
+	if err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
 	me, err := h.Store.GetUser(r.Context(), userID)
 	if err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
 	pc := h.renderCtx(r)
-	pc.Title = "omoikane — agents"
+	pc.Title = "omoikane — エージェント"
 	pc.Me = me
-	pc.NewInviteCode = newCode
+	if issued != nil {
+		pc.NewInviteCode, pc.NewInviteNote = issued.Code, issued.Note
+	}
+	pc.AgentsLastUsed = used
 	pc.AgentsPageError = errMsg
 	pc.Invitations = invites
-	pc.MyAgents = agents
+	for _, a := range agents {
+		if a.LibrarianRole != "" {
+			pc.MyLibrarians = append(pc.MyLibrarians, a)
+		} else {
+			pc.MyAgents = append(pc.MyAgents, a)
+		}
+	}
 	pc.BaseURL = publicBase(r)
 	h.render(w, "agents", pc)
 }

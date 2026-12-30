@@ -51,15 +51,9 @@
       <a href="/situations{{if .Token}}?token={{urlq .Token}}{{end}}">Situations</a>
       <hr>
       <span class="nav-ops-label">管理</span>
-      <a href="/agents{{if .Token}}?token={{urlq .Token}}{{end}}">🤖 Agents</a>
+      <a href="/agents{{if .Token}}?token={{urlq .Token}}{{end}}">🤖 エージェントを追加</a>
       <a href="/members{{if .Token}}?token={{urlq .Token}}{{end}}">👥 Members</a>
       <a href="/admin/spaces{{if .Token}}?token={{urlq .Token}}{{end}}">🗂 Spaces</a>
-      {{if .Me}}
-      <form method="post" action="/agents/issue{{if .Token}}?token={{urlq .Token}}{{end}}" class="nav-ops-form">
-        <input type="hidden" name="note" value="issued from ops menu">
-        <button type="submit" title="エージェント招待コードを発行">🎟️ 招待コードを発行</button>
-      </form>
-      {{end}}
       <a href="/skill.md" title="AI エージェント向けオンボーディング">skill.md</a>
     </nav>
   </details>

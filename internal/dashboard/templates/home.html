@@ -46,15 +46,11 @@
 </a>
 {{else}}<p class="muted">進行中のプロジェクトはありません。</p>{{end}}
 {{if $o.Unregistered}}
-<details class="work-fold"><summary>仕事の登録がないまま動いているリポジトリ({{len $o.Unregistered}})</summary>
-  <p class="work-meta">{{$o.RepoDays}}日間に動きがあったものです。目的やタスクの登録がないため、進み具合は分かりません。</p>
-  <ul class="work-list">{{range $o.Unregistered}}
-    <li class="work-task"><div class="work-task-main">
-      <a href="{{if .Project}}/work/{{.Project}}{{if $.Token}}?token={{urlq $.Token}}{{end}}{{else}}/activity?view=repo&amp;q={{urlq .Repo}}{{if $.Token}}&amp;token={{urlq $.Token}}{{end}}{{end}}">{{repoShort .Repo}}</a>
-      <div class="work-meta">commit {{.Commits}} · PR 取り込み {{.Merged}} · 最後の動き {{.LastDate}}</div>
-    </div></li>{{end}}
-  </ul>
-</details>
+<h2>仕事の登録がないリポジトリ({{len $o.Unregistered}})</h2>
+<p class="work-meta">{{$o.RepoDays}}日間に動きがあったものです。担当者の報告がないため、GitHub の記録から AI がまとめています。気がかりがあるものを先に並べています。</p>
+{{range $i, $a := $o.Unregistered}}{{if lt $i 6}}{{template "repo-row" (dict "A" $a "C" $)}}{{end}}{{end}}
+{{if gt (len $o.Unregistered) 6}}<details class="work-fold"><summary>残りの {{len (slice $o.Unregistered 6)}} 個を見る</summary>
+  {{range $i, $a := $o.Unregistered}}{{if ge $i 6}}{{template "repo-row" (dict "A" $a "C" $)}}{{end}}{{end}}</details>{{end}}
 {{end}}
 
 <h2>前回見たときからの変化</h2>
@@ -180,4 +176,14 @@
   {{if .X.Text}}<div class="work-note">{{trunc .X.Text 120}}</div>{{end}}
   <div class="work-meta">{{with .C.Work.ProjectName .X.Project}}{{.}} · {{end}}{{ago .X.At}}{{if .X.By}} · {{.C.Work.Who .X.By}}{{end}}</div>
 </div></li>
+{{end}}
+
+{{define "repo-row"}}
+<details class="work-ask-row"><summary>{{repoShort .A.Repo}}
+    {{with .A.Status}}<div class="work-line-now">{{.Now}}</div>{{end}}
+    <div class="work-meta">{{with .A.Status}}{{with .Concerns}}<b>気がかり {{len .}}</b> · {{end}}{{end}}commit {{.A.Commits}} · PR 取り込み {{.A.Merged}} · 最後の動き {{.A.LastDate}}</div></summary>
+  {{if .A.Status}}{{template "repo-status" .A.Status}}{{else}}<p class="muted">まとめはまだありません。</p>{{end}}
+  <a class="home-more" href="/activity?view=repo&amp;q={{urlq .A.Repo}}{{if .C.Token}}&amp;token={{urlq .C.Token}}{{end}}">日ごとの記録を見る</a>
+  {{if .A.Project}}<a class="home-more" href="/work/{{.A.Project}}{{if .C.Token}}?token={{urlq .C.Token}}{{end}}">プロジェクトを見る</a>{{end}}
+</details>
 {{end}}

@@ -28,6 +28,55 @@ type repoAct struct {
 	Commits, Opened, Merged, CIFailed int
 	LastDate                          string
 	Dailies                           []*store.Entry // newest first
+	Status                            *repoStatus    // nil until the chronicler has written one
+}
+
+// repoStatus is the chronicler's AI summary of where a repository stands
+// (metadata.status of its repo_status entry). Not a report by whoever
+// works on it: every place showing it says so.
+type repoStatus struct {
+	About    string `json:"about"`
+	Progress string `json:"progress"`
+	Now      string `json:"now"`
+	Concerns []struct {
+		Text string `json:"text"`
+		Refs []struct {
+			Number int    `json:"number"`
+			Title  string `json:"title"`
+			URL    string `json:"url"`
+		} `json:"refs"`
+	} `json:"concerns"`
+	At time.Time `json:"-"`
+}
+
+// addRepoStatus attaches the summaries the viewer can see.
+func (h *Handler) addRepoStatus(ctx context.Context, acts []*repoAct) error {
+	es, _, err := h.Store.ListEntries(ctx, store.EntryFilter{Type: "librarian_meta", MetaKind: "repo_status", Limit: 500})
+	if err != nil {
+		return err
+	}
+	byRepo := map[string]*repoStatus{}
+	for _, e := range es {
+		var m struct {
+			Repo   string
+			Status *repoStatus
+		}
+		if json.Unmarshal(e.Metadata, &m) == nil && m.Status != nil && byRepo[m.Repo] == nil {
+			m.Status.At = e.UpdatedAt
+			byRepo[m.Repo] = m.Status
+		}
+	}
+	for _, a := range acts {
+		a.Status = byRepo[a.Repo]
+	}
+	return nil
+}
+
+func (a *repoAct) concerns() int {
+	if a.Status == nil {
+		return 0
+	}
+	return len(a.Status.Concerns)
 }
 
 // repoActivity reads the dailies of the last days days, busiest first.
@@ -75,7 +124,7 @@ func (h *Handler) repoActivity(ctx context.Context, days int) ([]*repoAct, error
 		sort.SliceStable(a.Dailies, func(i, j int) bool { return a.Dailies[i].Title > a.Dailies[j].Title })
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Commits > out[j].Commits })
-	return out, nil
+	return out, h.addRepoStatus(ctx, out)
 }
 
 // ownsRepo: named like the project, or listed on it.
@@ -260,6 +309,10 @@ func (h *Handler) newOverview(ctx context.Context, me *store.User) (*workView, e
 			o.Unregistered = append(o.Unregistered, a)
 		}
 	}
+	// What may be stuck comes first; the rest stays busiest first.
+	sort.SliceStable(o.Unregistered, func(i, j int) bool {
+		return o.Unregistered[i].concerns() > 0 && o.Unregistered[j].concerns() == 0
+	})
 	if me == nil {
 		o.Since = time.Now().Add(-24 * time.Hour)
 	} else if o.Since, err = h.Store.VisitOverview(ctx, me.ID, time.Now()); err != nil {

@@ -41,6 +41,7 @@
 {{range .Work.Repos}}
 <h3>{{repoShort .Repo}}</h3>
 <p class="work-meta">30日間に commit {{.Commits}} · PR 作成 {{.Opened}} · PR 取り込み {{.Merged}}{{if .CIFailed}} · CI 失敗 {{.CIFailed}}{{end}}</p>
+{{with .Status}}{{template "repo-status" .}}{{end}}
 <ul class="work-list">{{range $i, $e := .Dailies}}{{if lt $i 3}}
   <li class="work-task"><div class="work-task-main"><a href="/entries/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Title}}</a>
     <div class="work-note">{{activityTeaser .Body 140}}</div></div></li>{{end}}{{end}}

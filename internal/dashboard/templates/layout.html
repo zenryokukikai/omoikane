@@ -225,6 +225,15 @@
 </div>
 {{else}}<p class="muted">まだ決めたことの記録がありません。</p>{{end}}
 {{end}}
+{{define "repo-status"}}{{/* AI summary; the caller passes *repoStatus */}}
+<dl class="work-prog">
+  <dt>何のためか</dt><dd>{{.About}}</dd>
+  <dt>どこまで</dt><dd>{{.Progress}}</dd>
+  <dt>いま</dt><dd>{{.Now}}</dd>
+  <dt>気がかり</dt><dd>{{range .Concerns}}<div>{{.Text}}{{range .Refs}} <a href="{{.URL}}" title="{{.Title}}">#{{.Number}}</a>{{end}}</div>{{else}}GitHub の記録からは見当たりません{{end}}</dd>
+</dl>
+<p class="work-meta">AI が GitHub の記録からまとめたもので、担当者の報告ではありません · {{ltime .At "md"}}</p>
+{{end}}
 {{define "work-entries"}}
 <ul class="work-list">{{range .Work.Entries}}
   <li class="work-task"><div class="work-task-main"><a href="/entries/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Title}}</a>

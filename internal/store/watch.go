@@ -70,10 +70,13 @@ func (s *Store) ListWatchNotifications(ctx context.Context, userID string, limit
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
+	return s.watchRuns(ctx, userID, `notified = 1 ORDER BY id DESC LIMIT ?`, limit)
+}
+
+func (s *Store) watchRuns(ctx context.Context, userID, cond string, arg any) ([]*WatchNotification, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, created_at, items_seen, notified, message, decisions, feedback
-		  FROM watch_notifications WHERE user_id = ? AND notified = 1
-		 ORDER BY id DESC LIMIT ?`, userID, limit)
+		  FROM watch_notifications WHERE user_id = ? AND `+cond, userID, arg)
 	if err != nil {
 		return nil, translateErr(err)
 	}
@@ -87,6 +90,12 @@ func (s *Store) ListWatchNotifications(ctx context.Context, userID string, limit
 		out = append(out, n)
 	}
 	return out, translateErr(rows.Err())
+}
+
+// WatchRunsSince returns every recorded run of the user after since, the
+// ones that told nothing included, newest first.
+func (s *Store) WatchRunsSince(ctx context.Context, userID string, since time.Time) ([]*WatchNotification, error) {
+	return s.watchRuns(ctx, userID, `created_at > ? ORDER BY id DESC`, since.UTC().Format("2006-01-02 15:04:05"))
 }
 
 // DeleteWatchNotification removes a run record (used when its DM could

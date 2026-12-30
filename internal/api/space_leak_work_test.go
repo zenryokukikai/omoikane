@@ -45,6 +45,7 @@ func plantWork(t *testing.T, st *store.Store, spaceID string) (taskID, artifactI
 }
 
 var leakCasesWork = []leakRow{
+	{name: "overview", method: "GET", path: "/v1/overview", outsiderStatus: 200, memberSees: true},
 	{name: "work board", method: "GET", path: "/v1/work", outsiderStatus: 200, memberSees: true},
 	{name: "work project", method: "GET", path: "/v1/work/projects/{project}", outsiderStatus: 200, memberSees: true},
 	{name: "work project put", method: "PUT", path: "/v1/work/projects/{project}", body: map[string]any{"goal": "g"},

@@ -34,13 +34,23 @@
   <ul class="work-list">{{range $i, $s := $o.Stuck}}{{if ge $i 5}}{{template "work-stuck" (dict "S" $s "C" $)}}{{end}}{{end}}</ul></details>{{end}}
 {{else}}<p class="muted">停止中、期限切れ、7日以上報告のない仕事はありません。</p>{{end}}
 
+{{with $o.Arrivals}}
+<h2>あなたに届いたこと{{if .Told}}({{len .Told}}){{end}}</h2>
+<p class="work-meta">{{.Days}}日間のメール・Slack・Drive から、司書が知らせたもの。あなただけに見えています。届いた時点の記録で、その後の返事は反映していません。</p>
+{{if .Told}}
+<ul class="work-list">{{range $i, $x := .Told}}{{if lt $i 5}}{{template "arrival" $x}}{{end}}{{end}}</ul>
+{{if gt (len .Told) 5}}<details class="work-fold"><summary>残りの {{len (slice .Told 5)}} 件を見る</summary><ul class="work-list">{{range slice .Told 5}}{{template "arrival" .}}{{end}}</ul></details>{{end}}
+{{else}}<p class="muted">知らせたものはありません。</p>{{end}}
+{{if .Skipped}}<details class="work-fold"><summary>知らせなかったもの({{len .Skipped}})と、その理由</summary><ul class="work-list">{{range .Skipped}}{{template "arrival" .}}{{end}}</ul></details>{{end}}
+{{end}}
+
 <h2>プロジェクトの状況</h2>
 <p class="work-legend"><span class="work-seg-done"></span>完了 <span class="work-seg-doing"></span>進行中 <span class="work-seg-stopped"></span>停止中・判断待ち <span class="work-seg-todo"></span>これから</p>
 {{range $o.Lines}}
 <a class="work-bar-row work-line" href="/work/{{.P.ProjectID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">
   <span class="work-bar-name">{{.P.Name}}</span>
   <span class="work-meta">完了 {{.P.Done}} / 全 {{.P.Total}} 件{{with index .P.Counts "needs_decision"}} · <b>判断待ち {{.}}</b>{{end}}{{with index .P.Counts "blocked"}} · <b>停止中 {{.}}</b>{{end}}</span>
-  <span class="work-bar">{{range .Bar.Segs}}{{if .N}}<span class="work-seg-{{.Kind}}" style="flex-grow: {{.N}}" title="{{.Label}} {{.N}}件"></span>{{end}}{{end}}</span>
+  <span class="work-bar">{{range (projectBar .P).Segs}}{{if .N}}<span class="work-seg-{{.Kind}}" style="flex-grow: {{.N}}" title="{{.Label}} {{.N}}件"></span>{{end}}{{end}}</span>
   {{with .P.LastReport}}{{if .Now}}<span class="work-line-now">{{trunc .Now 110}}</span>{{end}}{{end}}
   <span class="work-meta">{{with .P.LastReport}}最後の報告 {{ago .CreatedAt}}{{else}}報告はまだありません{{end}}{{if .Repos}} · {{$o.RepoDays}}日間に commit {{.Commits}}・PR 取り込み {{.Merged}}{{end}}</span>
 </a>
@@ -56,8 +66,8 @@
 <h2>前回見たときからの変化</h2>
 <p class="work-meta">{{ltime $o.Since "md"}} より後の記録</p>
 {{if $o.Changes}}
-<ul class="work-list">{{range $o.Changes}}{{template "work-change" (dict "X" . "C" $)}}{{end}}</ul>
-{{if $o.More}}<details class="work-fold"><summary>ほかの変化({{len $o.More}})</summary><ul class="work-list">{{range $o.More}}{{template "work-change" (dict "X" . "C" $)}}{{end}}</ul></details>{{end}}
+<ul class="work-list">{{range $i, $x := $o.Changes}}{{if lt $i 8}}{{template "work-change" (dict "X" $x "C" $)}}{{end}}{{end}}</ul>
+{{if gt (len $o.Changes) 8}}<details class="work-fold"><summary>ほかの変化({{len (slice $o.Changes 8)}})</summary><ul class="work-list">{{range slice $o.Changes 8}}{{template "work-change" (dict "X" . "C" $)}}{{end}}</ul></details>{{end}}
 {{else}}<p class="muted">新しい記録はありません。</p>{{end}}
 
 <h2>読みもの</h2>
@@ -168,6 +178,12 @@
   <a href="/work/tasks/{{.S.T.ID}}{{if .C.Token}}?token={{urlq .C.Token}}{{end}}">{{.S.T.Title}}</a>
   {{if .S.T.StatusNote}}<div class="work-note">{{.S.T.StatusNote}}</div>{{end}}
   <div class="work-meta">{{.C.Work.ProjectName .S.T.ProjectID}}{{if .S.T.Assignee}} · {{.C.Work.Who .S.T.Assignee}}{{end}}{{if .S.T.DueOn}} · 期限 {{.S.T.DueOn}}{{end}} · 最後の報告 {{ago .S.Since}}</div>
+</div></li>
+{{end}}
+{{define "arrival"}}
+<li class="work-task"><span class="work-st">{{.Source}}</span><div class="work-task-main">
+  <div class="work-note">{{.Text}}</div>
+  <div class="work-meta">{{ago .At}}{{if .URL}} · <a href="{{.URL}}" target="_blank" rel="noopener noreferrer">元を開く</a>{{end}}</div>
 </div></li>
 {{end}}
 {{define "work-change"}}

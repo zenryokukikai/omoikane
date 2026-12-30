@@ -456,6 +456,9 @@ func (s *Store) CreateWorkTask(ctx context.Context, t *WorkTask) (*WorkTask, err
 	if err := checkDecision(t.Status, t.Decision); err != nil {
 		return nil, err
 	}
+	if t.Decision != nil {
+		t.Decision.By = t.CreatedBy
+	}
 	if err := s.requireProject(ctx, t.ProjectID); err != nil {
 		return nil, err
 	}
@@ -599,6 +602,7 @@ func (s *Store) UpdateWorkTask(ctx context.Context, id, by string, p WorkTaskPat
 	}
 	if p.Decision != nil {
 		t.Decision = p.Decision
+		t.Decision.By = by
 	}
 	if err := checkWorkNote(t.Status, t.StatusNote); err != nil {
 		return nil, err
@@ -615,7 +619,9 @@ func (s *Store) UpdateWorkTask(ctx context.Context, id, by string, p WorkTaskPat
 			return nil, err
 		}
 	}
-	if t.Status == WorkNeedsDecision && asking {
+	// Adding material to someone's question does not take it over: the
+	// answer still goes to the one who asked.
+	if t.Status == WorkNeedsDecision && (changed || t.StatusNote != oldNote) {
 		t.AskedBy = by
 	}
 	now := time.Now().UTC()

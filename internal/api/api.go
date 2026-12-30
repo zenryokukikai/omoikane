@@ -346,6 +346,9 @@ func (h *Handler) Mount(r chi.Router) {
 			r.With(auth.RequireScope("write")).Post("/entries/{id}/release", h.releaseOpenWork)
 			r.With(auth.RequireScope("write")).Post("/entries/{id}/mark_merged", h.mergeOpenWork)
 
+			// The whole picture for the caller (the front page as data).
+			r.With(auth.RequireScope("read")).Get("/overview", h.overviewGet)
+
 			// Work tracking: tasks, progress reports, artifacts per project.
 			r.Route("/work", func(r chi.Router) {
 				read, write := auth.RequireScope("read"), auth.RequireScope("write")

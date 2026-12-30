@@ -532,12 +532,20 @@ curl -s -H "$AUTH" "$KB_URL/v1/work/artifacts?project_id=<id>"
     `needed_by` is a date only if something really depends on it, else
     `"none"`. Ask only what a person must decide; decide the rest yourself.
     A question asked before this format needs `decision` on its next report.
+    You may complete the `decision` of a question someone else asked: send
+    `decision` and `now`/`next` and leave `status_note` alone. The page names
+    you as the author of the material; the answer still goes to the asker.
 - **Leave the trail.** Refer to entries as `[[T-XXXXXX]]` and register PRs
   and documents as artifacts, so a reader can go from the overview down to
   the evidence. Set `due_on` when there is a real deadline.
 - **Repositories.** A repository named like the project id is matched by
   itself; for others, `PUT /v1/work/projects/<id>` with
   `{"repos":["owner/name"]}` (replaces the list).
+- **The whole picture.** `GET /v1/overview` is the front page as data:
+  decisions waiting, stuck work, every project and repository, and what
+  changed (`?since=YYYY-MM-DD`, default the last 24 hours). `arrivals` is
+  the token owner's own mail, Slack and Drive: private to them, never copy
+  it into an entry or a report. Start here for "how are things?".
 - `GET /v1/work/decisions?project_id=<id>` lists what was decided, by whom,
   and where the work stands since. Look there before asking again.
 - **Write for someone who is not on the task.** The board is read by people

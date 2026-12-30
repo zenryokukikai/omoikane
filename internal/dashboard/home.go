@@ -1,9 +1,12 @@
 package dashboard
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 
+	"github.com/zenryokukikai/omoikane/internal/overview"
 	"github.com/zenryokukikai/omoikane/internal/store"
 )
 
@@ -64,11 +67,40 @@ func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
 		pc.UseCaseList = cats
 	}
 	pc.Pagination = buildPagination(r, total, page, pageSize)
-	if pc.Work, err = h.newOverview(ctx, pc.Me); err != nil {
+	if pc.Work, err = h.overviewView(ctx, pc.Me); err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
 	h.render(w, "home", pc)
+}
+
+// overviewView is the overview as the front page shows it. Loading the
+// page is a visit: the next one lists what changed after it.
+func (h *Handler) overviewView(ctx context.Context, me *store.User) (*workView, error) {
+	v, err := h.newWorkView(ctx)
+	if err != nil {
+		return nil, err
+	}
+	since := time.Now().Add(-24 * time.Hour)
+	if me != nil {
+		if since, err = h.Store.VisitOverview(ctx, me.ID, time.Now()); err != nil {
+			return nil, err
+		}
+	}
+	if v.Over, err = overview.Build(ctx, h.Store, me, since); err != nil {
+		return nil, err
+	}
+	v.projectNames = v.Over.Names
+	v.Stats = newWorkStats(v, v.Over.Tasks, nil, workStatsFilter{})
+	return v, nil
+}
+
+// projectBar is the progress bar of one project.
+func projectBar(p *store.WorkProject) workBar {
+	if bars := workBars(p.Tasks, func(*store.WorkTask) (string, string) { return "", "" }); len(bars) > 0 {
+		return bars[0]
+	}
+	return workBar{}
 }
 
 // journalList shows the daily journals (summarizer's morning digests),

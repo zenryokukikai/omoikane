@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/zenryokukikai/omoikane/dist/samples"
+	"github.com/zenryokukikai/omoikane/internal/overview"
 	"github.com/zenryokukikai/omoikane/internal/store"
 	"github.com/zenryokukikai/omoikane/internal/version"
 )
@@ -97,12 +98,13 @@ func newFromFS(s *store.Store, open bool, fsys fs.FS) (*Handler, error) {
 		"searchTypes":    searchTypes,
 		"relLabel":       relLabel,
 		"activityTabs":   activityTabList,
-		"workStatus":     workStatusLabel,
+		"workStatus":     overview.StatusLabel,
 		"workStatuses":   func() []string { return store.WorkStatuses },
 		"ago":            ago,
-		"workPast":       workPast,
-		"decider":        decider,
-		"repoShort":      repoShort,
+		"workPast":       overview.Past,
+		"decider":        overview.Decider,
+		"repoShort":      overview.Short,
+		"projectBar":     projectBar,
 		"inviteExpired":  func(i *store.AgentInvitation) bool { return time.Now().After(i.ExpiresAt) },
 		// dict passes more than one value to a shared sub-template.
 		"dict": func(kv ...any) map[string]any {

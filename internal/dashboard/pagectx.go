@@ -138,9 +138,12 @@ type pageCtx struct {
 	// Agents page
 	Me              *store.User
 	NewInviteCode   string
+	NewInviteNote   string
 	AgentsPageError string
+	AgentsLastUsed  map[string]*time.Time // agent id -> last API call
 	Invitations     []*store.AgentInvitation
 	MyAgents        []*store.User
+	MyLibrarians    []*store.User // agents that are part of the system
 	BaseURL         string
 
 	// Profile page (/u/{id}) — public view of any user or agent

@@ -9,12 +9,6 @@ header .nav-main { display: flex; gap: 0.9rem; flex-wrap: wrap; align-items: cen
 header .nav-main a { color: var(--accent); font-weight: 600; white-space: nowrap; }
 header .nav-main a:hover { color: var(--accent-strong); text-decoration: underline; }
 .nav-ops-label { padding: 0.35rem 0.9rem 0.1rem; font-size: 0.75rem; color: var(--muted); }
-.nav-ops-form { padding: 0; }
-.nav-ops-form button {
-  width: 100%; text-align: left; background: none; border: none; cursor: pointer;
-  padding: 0.35rem 0.9rem; font: inherit; font-weight: 500; font-size: 0.9rem; color: var(--fg);
-}
-.nav-ops-form button:hover { background: var(--hover); }
 
 .home-hero { display: flex; flex-direction: column; gap: 0.6rem; margin: 0.5rem 0 1.8rem; }
 .search-hero, .ask-hero { display: flex; gap: 0.5rem; }

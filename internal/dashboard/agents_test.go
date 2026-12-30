@@ -75,11 +75,11 @@ func TestAgentsPageWithAuth(t *testing.T) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	for _, want := range []string{
-		"Your agents",
-		"Issue a new invitation",
+		"追加したエージェント",
+		"招待の文章を作る",
 		"test invite",
 		"test-agent",
-		"alice@x.com",
+		"まだ使っていません",
 	} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("missing %q in /agents", want)
@@ -104,10 +104,13 @@ func TestAgentsIssueForm(t *testing.T) {
 		t.Fatalf("status: %d", resp.StatusCode)
 	}
 	body, _ := io.ReadAll(resp.Body)
-	if !strings.Contains(string(body), "New invitation issued") {
+	if !strings.Contains(string(body), "この文章をエージェントに送ってください") {
 		t.Fatalf("missing success banner: %s", string(body)[:500])
 	}
 
+	if strings.Contains(string(body), "librarian_role") {
+		t.Error("librarian roles are not a choice when adding an agent")
+	}
 	// Verify the invite was persisted under alice
 	invs, _ := st.ListAgentInvitations(context.Background(), "alice")
 	if len(invs) != 1 || invs[0].Note != "for the lipsync agent" {
@@ -164,11 +167,10 @@ func TestGlobalHeaderShowsUserAndInviteLink(t *testing.T) {
 	body, _ := io.ReadAll(resp.Body)
 	s := string(body)
 	for _, want := range []string{
-		`class="nav-ops-form"`,  // invite issue lives in the ⚙ menu (UX pass 2026-11)
-		`action="/agents/issue`, // still a form — clicking issues a code
-		`class="header-user"`,   // user avatar pill
-		"alice@x.com",           // the email is the pill's title
-		`href="/u/alice`,        // user pill links to own profile
+		`href="/agents`,       // adding an agent lives in the ⚙ menu
+		`class="header-user"`, // user avatar pill
+		"alice@x.com",         // the email is the pill's title
+		`href="/u/alice`,      // user pill links to own profile
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %q in home page header", want)
@@ -203,4 +205,42 @@ func TestAgentsListMultiple(t *testing.T) {
 		t.Fatal("bob's invite leaked into alice's view")
 	}
 	_ = time.Hour
+}
+
+// An agent that has called the API shows when; a librarian is listed
+// apart from the agents a person added.
+func TestAgentsPageLastUsedAndLibrarians(t *testing.T) {
+	srv, st, tok := mountAuthed(t)
+	ctx := context.Background()
+	for _, a := range [][2]string{{"plain-agent", ""}, {"scout-agent", "scout"}} {
+		inv, err := st.CreateAgentInvitation(ctx, "alice", "", a[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		reg, err := st.RedeemAgentInvitation(ctx, inv.Code, a[0], "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, err := st.CreateToken(ctx, reg.AgentUser.ID, "k", []string{"read"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.LookupToken(ctx, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resp, err := http.Get(srv.URL + "/agents?token=" + tok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	body := string(raw)
+	if strings.Contains(body, "まだ使っていません") || strings.Count(body, "たった今") != 2 {
+		t.Error("last use of an active agent is not shown")
+	}
+	plain, fold, scout := strings.Index(body, "plain-agent"), strings.Index(body, "omoikane の司書"), strings.Index(body, "scout-agent")
+	if plain < 0 || plain > fold || fold > scout {
+		t.Errorf("order: plain %d, librarians %d, scout %d", plain, fold, scout)
+	}
 }

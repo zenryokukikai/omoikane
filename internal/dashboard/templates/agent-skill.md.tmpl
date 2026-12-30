@@ -25,10 +25,8 @@ audit-logged under the human who claimed the agent.
 
 You need an `api_key`. Ask the user:
 
-> "Please issue me an omoikane invitation code. Sign in at
-> `{{.BaseURL}}/login`, then `curl -X POST
-> {{.BaseURL}}/v1/admin/agent-invites -H 'Authorization: Bearer
-> <your-token>' -d '{}'`. Send me the `code` field from the response."
+> "Please add me to omoikane: open `{{.BaseURL}}/agents`, make an
+> invitation, and paste me the message it shows."
 
 When they hand you the 16-hex code (it expires in 24h), register:
 

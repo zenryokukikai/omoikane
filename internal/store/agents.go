@@ -218,6 +218,32 @@ func (s *Store) ListAgentsForHuman(ctx context.Context, humanUserID string) ([]*
 	return out, nil
 }
 
+// TokensLastUsed says when each agent of a human last called the API.
+// Agents never log in, so users.last_login_at cannot tell.
+func (s *Store) TokensLastUsed(ctx context.Context, humanUserID string) (map[string]*time.Time, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT t.user_id, t.last_used_at FROM api_tokens t JOIN users u ON u.id = t.user_id
+		 WHERE u.parent_user_id = ? AND t.last_used_at IS NOT NULL`, humanUserID)
+	if err != nil {
+		return nil, translateErr(err)
+	}
+	type use struct {
+		id string
+		at time.Time
+	}
+	uses, err := mapRows[use](rows, func(r rowScanner, u *use) error { return r.Scan(&u.id, &u.at) })
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]*time.Time{}
+	for i := range uses {
+		if u := &uses[i]; out[u.id] == nil || u.at.After(*out[u.id]) {
+			out[u.id] = &u.at
+		}
+	}
+	return out, nil
+}
+
 // ListUsers returns users for the directory/profile-browse endpoints.
 // Filters:
 //   - roleFilter: "" for any role, or one of "admin"|"member"|"agent".

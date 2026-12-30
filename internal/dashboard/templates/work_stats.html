@@ -1,0 +1,63 @@
+{{define "content"}}
+<h1>仕事</h1>
+{{template "work-tabs" .}}
+{{$s := .Work.Stats}}
+<form class="work-filter" method="get" action="/work-stats">
+  {{if .Token}}<input type="hidden" name="token" value="{{.Token}}">{{end}}
+  <label>期間<select name="days" onchange="this.form.submit()">{{range $s.Periods}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+  <label>プロジェクト<select name="project" onchange="this.form.submit()">{{range $s.ProjectOpts}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+  <label>担当<select name="who" onchange="this.form.submit()">{{range $s.WhoOpts}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+  <noscript><button type="submit" class="btn">表示</button></noscript>
+</form>
+{{template "work-kpis" .}}
+
+{{if $s.Rows}}
+<h2>推移</h2>
+{{template "work-charts" $s.Trend}}
+
+<h2>内訳</h2>
+<p class="work-legend"><span class="work-seg-done"></span>完了 <span class="work-seg-doing"></span>進行中 <span class="work-seg-stopped"></span>停止中・判断待ち <span class="work-seg-todo"></span>これから</p>
+<div class="work-charts">
+  <div class="work-chart"><h3>プロジェクト別</h3>{{template "work-bars" $s.ByProject}}</div>
+  <div class="work-chart"><h3>担当別</h3>{{template "work-bars" $s.ByWho}}</div>
+</div>
+{{end}}
+
+<h2>数値の推移</h2>
+{{if $s.Metrics}}{{template "work-charts" $s.Metrics}}
+{{with $s.MoreMetrics}}<details class="work-fold"><summary>ほかの数値({{len .}})</summary>{{template "work-charts" .}}</details>{{end}}
+{{else}}<p class="muted">数値つきの報告はまだありません。報告に数値を付けると、ここにグラフが出ます。</p>{{end}}
+
+<h2 id="tasks">タスク一覧{{if $s.StLabel}}({{$s.StLabel}}){{end}}</h2>
+{{if $s.StLabel}}<p><a href="{{$s.AllLink}}">すべて表示</a></p>{{end}}
+{{if $s.Table}}
+<div class="work-scroll"><table class="work-table">
+  <thead><tr><th>タスク</th><th>状態</th><th>プロジェクト</th><th>担当</th><th>期限</th><th>最後の報告</th><th>完了した日</th></tr></thead>
+  <tbody>{{range $s.Table}}<tr>
+    <td><a href="/work/tasks/{{.T.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.T.Title}}</a></td>
+    <td data-k="{{.Order}}"><span class="work-st work-st-{{.T.Status}}">{{workStatus .T.Status}}</span></td>
+    <td>{{$.Work.ProjectName .T.ProjectID}}</td><td>{{$.Work.Who .T.Assignee}}</td><td>{{.T.DueOn}}</td>
+    <td data-k="{{.Reported.Unix}}">{{if .T.LastReport}}{{ago .Reported}}{{else}}なし{{end}}</td>
+    <td>{{.Finished}}</td>
+  </tr>{{end}}</tbody>
+</table></div>
+{{else}}<div class="empty">あてはまるタスクはありません。</div>{{end}}
+<script>
+// Click a heading to sort by that column, again to reverse.
+document.querySelectorAll('.work-table th').forEach(function(th, i){
+  th.addEventListener('click', function(){
+    const up = th.getAttribute('aria-sort') !== 'ascending', body = th.closest('table').tBodies[0];
+    th.parentNode.querySelectorAll('th').forEach(function(x){ x.removeAttribute('aria-sort'); });
+    th.setAttribute('aria-sort', up ? 'ascending' : 'descending');
+    const key = function(r){ const c = r.cells[i]; return c.dataset.k || c.textContent.trim(); };
+    Array.from(body.rows).sort(function(a, b){ return key(a).localeCompare(key(b), 'ja', {numeric: true}) * (up ? 1 : -1); })
+      .forEach(function(r){ body.appendChild(r); });
+  });
+});
+</script>
+{{end}}
+
+{{define "work-bars"}}{{range .}}
+<a class="work-bar-row" href="{{.Link}}"><span class="work-bar-name">{{.Name}}</span><span class="work-meta">完了 {{.Done}} / 全 {{.Total}} 件</span>
+  <span class="work-bar">{{range .Segs}}{{if .N}}<span class="work-seg-{{.Kind}}" style="flex-grow: {{.N}}" title="{{.Label}} {{.N}}件"></span>{{end}}{{end}}</span></a>
+{{end}}{{end}}

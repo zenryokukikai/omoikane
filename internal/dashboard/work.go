@@ -5,6 +5,7 @@ package dashboard
 //	/work             board: waiting for a decision, stopped, per project
 //	/work/{id}        one project: tasks, report history, artifacts
 //	/work/tasks/{id}  one task: report, edit, history, artifacts
+//	/work-stats       numbers and charts over time, with filters
 //
 // The pages only read. Every write is a fetch to /v1/work with the
 // session cookie, so authorization, spaces and the secrets scan stay in
@@ -35,6 +36,8 @@ type workView struct {
 	Task      *store.WorkTask
 	Reports   []*store.WorkReport
 	Artifacts []*store.WorkArtifact
+
+	Stats *workStats // /work-stats; the project and task pages use its charts
 
 	projectNames map[string]string
 	userNames    map[string]string
@@ -155,6 +158,7 @@ func (h *Handler) workPage(w http.ResponseWriter, r *http.Request) {
 			v.OffBoard = append(v.OffBoard, p)
 		}
 	}
+	v.Stats = newWorkStats(v, allTasks(board), nil, workStatsFilter{})
 	h.renderWork(w, r, "work", "仕事", v)
 }
 
@@ -183,7 +187,7 @@ func (h *Handler) workProjectPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v.Project = p
-	tasks, err := h.Store.ListWorkTasks(ctx, store.WorkFilter{ProjectID: id})
+	tasks, err := h.Store.ListWorkTasks(ctx, store.WorkFilter{ProjectID: id, Limit: -1})
 	if err != nil {
 		workFail(w, r, err)
 		return
@@ -193,6 +197,12 @@ func (h *Handler) workProjectPage(w http.ResponseWriter, r *http.Request) {
 			v.Tasks = append(v.Tasks, t)
 		}
 	}
+	all, err := h.Store.ListWorkReports(ctx, store.WorkFilter{ProjectID: id, Limit: -1})
+	if err != nil {
+		workFail(w, r, err)
+		return
+	}
+	v.Stats = newWorkStats(v, tasks, all, workStatsFilter{})
 	h.renderWork(w, r, "work_project", p.Name, v)
 }
 
@@ -209,9 +219,16 @@ func (h *Handler) workTaskPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v.Task = t
+	for _, r := range v.Reports {
+		if r.Now != "" {
+			t.LastReport = r
+			break
+		}
+	}
 	if v.Project, err = h.Store.GetWorkProject(ctx, t.ProjectID); err != nil {
 		workFail(w, r, err)
 		return
 	}
+	v.Stats = &workStats{Metrics: metricCharts(v.Reports)}
 	h.renderWork(w, r, "work_task", t.Title, v)
 }

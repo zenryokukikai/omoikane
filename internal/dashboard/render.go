@@ -153,7 +153,7 @@ func newFromFS(s *store.Store, open bool, fsys fs.FS) (*Handler, error) {
 		"browse", "browse_node", "index", "lookup", "use_case", "entries", "entry_new",
 		"chat_threads", "chat_thread", "talk", "bookmarks", "directives", "login", "claim", "agents", "profile",
 		"members", "member_claim", "admin_spaces", "my_librarian",
-		"work", "work_project", "work_task"} {
+		"work", "work_project", "work_task", "work_stats"} {
 		t, err := template.New(name).Funcs(funcs).ParseFS(fsys,
 			"templates/layout.html",
 			"templates/"+name+".html")

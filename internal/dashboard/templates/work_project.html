@@ -7,6 +7,9 @@
 {{template "work-count" .Work.Project}}
 {{with .Work.Project.LastActivityAt}}<p class="work-meta">最後の動き {{ago .}}</p>{{end}}
 
+{{if .Work.Stats.Trend}}{{template "work-charts" .Work.Stats.Trend}}{{end}}
+{{if .Work.Stats.Metrics}}<h2>数値の推移</h2>{{template "work-charts" .Work.Stats.Metrics}}{{end}}
+
 <h2>タスク</h2>
 <ul class="work-list">{{range .Work.Project.Open}}{{template "work-row" (dict "T" . "C" $)}}{{end}}</ul>
 <details class="work-fold">
@@ -14,7 +17,8 @@
   <form class="work-form" onsubmit="return workSend(event, 'POST', '/v1/work/tasks')">
     <input type="hidden" name="project_id" value="{{.Work.Project.ProjectID}}">
     <label>やること<input name="title" required maxlength="300"></label>
-    <label>くわしく<textarea name="description" rows="3"></textarea></label>
+    <label>何のためか<textarea name="description" rows="2" required></textarea></label>
+    <label>終わりの条件<textarea name="done_when" rows="2" required></textarea></label>
     <label>担当<input name="assignee" list="work-people"></label>
     <label>期限<input name="due_on" type="date"></label>
     {{template "work-space" .}}
@@ -36,9 +40,9 @@
 <h2>報告</h2>
 <details class="work-fold">
   <summary>プロジェクト全体について報告</summary>
-  <form class="work-form" onsubmit="return workSend(event, 'POST', '/v1/work/reports')">
+  <form class="work-form" onsubmit="return workSend(event, 'POST', '/v1/work/reports', {{eq .Work.Project.State "done"}})">
     <input type="hidden" name="project_id" value="{{.Work.Project.ProjectID}}">
-    <label>内容<textarea name="body" rows="4" required></textarea></label>
+    {{template "work-progress-fields" .}}
     {{template "work-space" .}}
     <button type="submit" class="btn">報告</button>
     <div class="work-err" hidden></div>
@@ -49,7 +53,7 @@
 <details class="work-fold">
   <summary>プロジェクトの設定</summary>
   <form class="work-form" onsubmit="return workSend(event, 'PUT', '/v1/work/projects/' + encodeURIComponent({{.Work.Project.ProjectID}}))">
-    <label>どうなったら完了か<textarea name="goal" rows="2">{{.Work.Project.Goal}}</textarea></label>
+    <label>目的(だれが何をできるようになるか)<textarea name="goal" rows="2" required>{{.Work.Project.Goal}}</textarea></label>
     <label>状態<select name="state"><option value="active">進行中</option><option value="done"{{if eq .Work.Project.State "done"}} selected{{end}}>完了</option></select></label>
     <button type="submit" class="btn">保存</button>
     <div class="work-err" hidden></div>
@@ -63,6 +67,7 @@
 <li class="work-task"><span class="work-st work-st-{{.T.Status}}">{{workStatus .T.Status}}</span><div class="work-task-main">
   <a href="/work/tasks/{{.T.ID}}{{if .C.Token}}?token={{urlq .C.Token}}{{end}}">{{.T.Title}}</a>
   {{if .T.StatusNote}}<div class="work-note">{{.T.StatusNote}}</div>{{end}}
+  {{if ne .T.Status "done"}}{{template "work-now" .T}}{{end}}
   <div class="work-meta">{{if .T.Assignee}}{{.C.Work.Who .T.Assignee}} · {{end}}{{if .T.DueOn}}期限 {{.T.DueOn}} · {{end}}{{ago .T.UpdatedAt}}</div>
 </div></li>
 {{end}}

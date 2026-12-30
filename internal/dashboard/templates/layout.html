@@ -126,15 +126,44 @@
 {{else}}<div class="work-count">タスクはまだありません</div>{{end}}
 {{end}}
 
+{{define "work-tabs"}}
+<nav class="work-tabs"><a href="/work{{if $.Token}}?token={{urlq $.Token}}{{end}}"{{if not .Work.Stats.Page}} aria-current="page"{{end}}>いまの仕事</a>
+  <a href="/work-stats{{if $.Token}}?token={{urlq $.Token}}{{end}}"{{if .Work.Stats.Page}} aria-current="page"{{end}}>推移と集計</a></nav>
+{{end}}
+
+{{/* where a task stands: "now" and "next" of its last report */}}
+{{define "work-now"}}{{with .LastReport}}
+<dl class="work-prog"><dt>今</dt><dd>{{trunc .Now 160}}</dd>{{if .Next}}<dt>次</dt><dd>{{trunc .Next 160}}</dd>{{end}}</dl>
+{{end}}{{end}}
+
+{{define "work-charts"}}<div class="work-charts">{{range .}}<figure class="work-chart"><figcaption>{{.Title}}{{if .Sub}}<span class="work-meta">{{.Sub}}</span>{{end}}</figcaption>{{.SVG}}</figure>{{end}}</div>{{end}}
+
+{{define "work-progress-fields"}}
+<label>今の状況(ひとことで)<textarea name="now" rows="2"></textarea></label>
+<label>済んだこと<textarea name="done" rows="2"></textarea></label>
+<label>次にやること<textarea name="next" rows="2"></textarea></label>
+<label>数値(グラフになります。1行に1つ「名前 = 数字 単位」)<textarea name="metrics" rows="2" placeholder="確認したページ = 12 件"></textarea></label>
+{{end}}
+
 {{define "work-history"}}
 {{range .Work.Reports}}
 <div class="work-report">
   <div class="work-meta">{{ltime .CreatedAt "md"}} · {{$.Work.Who .CreatedBy}}
     {{- if and .TaskID (not $.Work.Task)}} · <a href="/work/tasks/{{.TaskID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.TaskTitle}}</a>{{end}}
     {{- if .ToStatus}} · {{workStatus .FromStatus}} → {{workStatus .ToStatus}}{{end}}</div>
-  {{if .Body}}<div class="md">{{renderContent $.Ctx .Body $.Token}}</div>{{end}}
+  <dl class="work-prog">
+    {{if .StatusNote}}<dt>理由・決めること</dt><dd class="md">{{renderContent $.Ctx .StatusNote $.Token}}</dd>{{end}}
+    {{if .Now}}<dt>今</dt><dd class="md">{{renderContent $.Ctx .Now $.Token}}</dd>{{end}}
+    {{if .Done}}<dt>済んだこと</dt><dd class="md">{{renderContent $.Ctx .Done $.Token}}</dd>{{end}}
+    {{if .Next}}<dt>次</dt><dd class="md">{{renderContent $.Ctx .Next $.Token}}</dd>{{end}}
+    {{if .Metrics}}<dt>数値</dt><dd>{{range $i, $m := .Metrics}}{{if $i}}、{{end}}{{$m.Name}} {{$m.Value}}{{$m.Unit}}{{end}}</dd>{{end}}
+  </dl>
 </div>
 {{else}}<p class="muted">まだ報告がありません。</p>{{end}}
+{{end}}
+
+{{define "work-kpis"}}
+<div class="work-kpis">{{range .Work.Stats.KPIs}}<a class="work-kpi{{if .Warn}} work-kpi-warn{{end}}" href="{{.Link}}"><b>{{.N}}</b><span>{{.Label}}</span></a>{{end}}</div>
 {{end}}
 
 {{define "work-artifacts"}}
@@ -193,8 +222,19 @@ function workRun(ev, fn){
     .catch(function(e){ err.textContent = '保存できませんでした: ' + e.message; err.hidden = false; btn.disabled = false; });
   return false;
 }
-function workSend(ev, method, path){
-  return workRun(ev, async function(f, d){ await workCall(method, path, d); });
+// "name = 12.5 unit" per line -> the metrics array of a report.
+function workProgress(d, over){
+  if (!d.now.trim()) throw new Error('今の状況を書いてください');
+  if (!over && !d.next.trim()) throw new Error('次にやることを書いてください');
+  d.metrics = (d.metrics || '').split('\n').filter(function(l){ return l.trim(); }).map(function(l){
+    const m = l.match(/^\s*(.+?)\s*[=:＝：]\s*(-?[\d,]*\.?\d+)\s*(.*)$/);
+    if (!m) throw new Error('数値は「名前 = 数字 単位」の形で書いてください: ' + l);
+    return {name: m[1], value: Number(m[2].replace(/,/g, '')), unit: m[3].trim()};
+  });
+  return d;
+}
+function workSend(ev, method, path, over){
+  return workRun(ev, async function(f, d){ await workCall(method, path, 'metrics' in d ? workProgress(d, over) : d); });
 }
 function workArtifact(ev){
   return workRun(ev, async function(f, d){

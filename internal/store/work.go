@@ -45,7 +45,8 @@ type WorkTask struct {
 	ProjectID   string     `json:"project_id"`
 	SpaceID     string     `json:"space_id"`
 	Title       string     `json:"title"`
-	Description string     `json:"description"`
+	Description string     `json:"description"` // what the task is for
+	DoneWhen    string     `json:"done_when"`   // how to tell it is finished
 	Status      string     `json:"status"`
 	StatusNote  string     `json:"status_note"`
 	Assignee    string     `json:"assignee"`
@@ -54,28 +55,93 @@ type WorkTask struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
 	CompletedAt *time.Time `json:"completed_at,omitempty"`
+	// LastReport is filled by ListWorkTasks.
+	LastReport *WorkReport `json:"last_report,omitempty"`
 }
 
-// WorkTaskPatch changes only the non-nil fields. Report is optional text
-// recorded in the same transaction.
+// WorkProgress is the fixed shape of a progress report. Next may be left
+// out only when the work is over.
+type WorkProgress struct {
+	Now     string        `json:"now"`            // where things stand, one or two lines
+	Done    string        `json:"done,omitempty"` // what got finished since the last report
+	Next    string        `json:"next,omitempty"`
+	Metrics []*WorkMetric `json:"metrics,omitempty"`
+}
+
+// WorkMetric is a number measured at a report; the same name across
+// reports of one task (or project) makes a line on a chart.
+type WorkMetric struct {
+	Name  string   `json:"name"`
+	Value *float64 `json:"value"`
+	Unit  string   `json:"unit,omitempty"`
+}
+
+func (p *WorkProgress) empty() bool {
+	return p.Now == "" && p.Done == "" && p.Next == "" && len(p.Metrics) == 0
+}
+
+// check trims the report and names everything missing at once, with an
+// example, so an agent can fix the call without another round trip.
+func (p *WorkProgress) check(over bool) error {
+	p.Now, p.Done, p.Next = strings.TrimSpace(p.Now), strings.TrimSpace(p.Done), strings.TrimSpace(p.Next)
+	var missing []string
+	if p.Now == "" {
+		missing = append(missing, "now (where things stand, in one or two lines)")
+	}
+	if p.Next == "" && !over {
+		missing = append(missing, "next (what happens next)")
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf(`%w: a report needs %s. Example: {"now":"Comparing the two drafts","done":"Both drafts written","next":"Pick one and send it for review"}`,
+			ErrInvalidInput, strings.Join(missing, " and "))
+	}
+	seen := map[string]bool{}
+	for _, m := range p.Metrics {
+		if m == nil {
+			return fmt.Errorf("%w: a metric cannot be null", ErrInvalidInput)
+		}
+		m.Name, m.Unit = strings.TrimSpace(m.Name), strings.TrimSpace(m.Unit)
+		if m.Name == "" || m.Value == nil || seen[m.Name] {
+			return fmt.Errorf(`%w: each metric needs its own name and a number, e.g. {"name":"Reviewed pages","value":12,"unit":"pages"}`, ErrInvalidInput)
+		}
+		seen[m.Name] = true
+	}
+	return nil
+}
+
+func workOver(status string) bool { return status == WorkDone || status == WorkCancelled }
+
+// checkWorkNote: people act on the note, so a task cannot stop without one.
+func checkWorkNote(status, note string) error {
+	if (status == WorkBlocked || status == WorkNeedsDecision) && note == "" {
+		return fmt.Errorf("%w: status %s needs status_note (blocked: why it is stopped; needs_decision: the question and the choices)", ErrInvalidInput, status)
+	}
+	return nil
+}
+
+// WorkTaskPatch changes only the non-nil fields. The progress report is
+// recorded in the same transaction; it is required when the status or its
+// note changes.
 type WorkTaskPatch struct {
 	Title       *string `json:"title"`
 	Description *string `json:"description"`
+	DoneWhen    *string `json:"done_when"`
 	Status      *string `json:"status"`
 	StatusNote  *string `json:"status_note"`
 	Assignee    *string `json:"assignee"`
 	DueOn       *string `json:"due_on"`
-	Report      string  `json:"report"`
+	WorkProgress
 }
 
 // WorkReport is one append-only progress record.
 type WorkReport struct {
-	ID         int64     `json:"id"`
-	ProjectID  string    `json:"project_id"`
-	TaskID     string    `json:"task_id,omitempty"`
-	TaskTitle  string    `json:"task_title,omitempty"`
-	SpaceID    string    `json:"space_id"`
-	Body       string    `json:"body"`
+	ID        int64  `json:"id"`
+	ProjectID string `json:"project_id"`
+	TaskID    string `json:"task_id,omitempty"`
+	TaskTitle string `json:"task_title,omitempty"`
+	SpaceID   string `json:"space_id"`
+	WorkProgress
+	StatusNote string    `json:"status_note,omitempty"` // the task's note as of this report
 	FromStatus string    `json:"from_status,omitempty"`
 	ToStatus   string    `json:"to_status,omitempty"`
 	CreatedBy  string    `json:"created_by"`
@@ -107,6 +173,7 @@ type WorkProject struct {
 	Total     int            `json:"total"` // cancelled tasks excluded
 	// Open holds the unfinished tasks, needs_decision and blocked first.
 	Open           []*WorkTask `json:"open_tasks"`
+	Tasks          []*WorkTask `json:"-"` // every visible task
 	LastReport     *WorkReport `json:"last_report,omitempty"`
 	LastActivityAt *time.Time  `json:"last_activity_at,omitempty"`
 }
@@ -120,8 +187,13 @@ type WorkFilter struct {
 	Limit     int
 }
 
+// limit: a negative Limit means all rows (SQLite's LIMIT -1), for callers
+// that count.
 func (f WorkFilter) limit() int {
-	if f.Limit <= 0 || f.Limit > 500 {
+	if f.Limit < 0 {
+		return -1
+	}
+	if f.Limit == 0 || f.Limit > 500 {
 		return 500
 	}
 	return f.Limit
@@ -186,6 +258,14 @@ func (s *Store) SetWorkProject(ctx context.Context, projectID string, state, goa
 	if state != nil && *state != "active" && *state != "done" {
 		return fmt.Errorf("%w: state must be active or done", ErrInvalidInput)
 	}
+	if goal != nil && strings.TrimSpace(*goal) == "" {
+		goal = nil
+	}
+	if goal == nil {
+		if err := s.requireWorkGoal(ctx, projectID); err != nil {
+			return err
+		}
+	}
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO work_projects(project_id, state, goal)
 		VALUES (?1, COALESCE(?2, 'active'), COALESCE(?3, ''))
@@ -193,6 +273,20 @@ func (s *Store) SetWorkProject(ctx context.Context, projectID string, state, goa
 		   SET state = COALESCE(?2, state), goal = COALESCE(?3, goal)`,
 		projectID, state, goal)
 	return translateErr(err)
+}
+
+// requireWorkGoal refuses to go on until the project says what it is for.
+func (s *Store) requireWorkGoal(ctx context.Context, projectID string) error {
+	var goal string
+	err := s.db.QueryRowContext(ctx, `SELECT goal FROM work_projects WHERE project_id = ?`, projectID).Scan(&goal)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return translateErr(err)
+	}
+	if goal == "" {
+		return fmt.Errorf(`%w: project %q has no goal yet. Set it first: PUT /v1/work/projects/%s {"goal":"who will be able to do what when this is finished"}`,
+			ErrInvalidInput, projectID, projectID)
+	}
+	return nil
 }
 
 // ListWorkProjects returns the board: active projects first, each with
@@ -268,10 +362,11 @@ func (s *Store) fillWorkProject(ctx context.Context, p *WorkProject) error {
 	}
 	p.Done = p.Counts[WorkDone]
 
-	tasks, err := s.ListWorkTasks(ctx, WorkFilter{ProjectID: p.ProjectID})
+	tasks, err := s.ListWorkTasks(ctx, WorkFilter{ProjectID: p.ProjectID, Limit: -1})
 	if err != nil {
 		return err
 	}
+	p.Tasks = tasks
 	touch := func(t time.Time) {
 		if p.LastActivityAt == nil || t.After(*p.LastActivityAt) {
 			p.LastActivityAt = &t
@@ -279,7 +374,7 @@ func (s *Store) fillWorkProject(ctx context.Context, p *WorkProject) error {
 	}
 	for _, t := range tasks {
 		touch(t.UpdatedAt)
-		if t.Status != WorkDone && t.Status != WorkCancelled {
+		if !workOver(t.Status) {
 			p.Open = append(p.Open, t)
 		}
 	}
@@ -296,20 +391,30 @@ func (s *Store) fillWorkProject(ctx context.Context, p *WorkProject) error {
 
 // ---- tasks -----------------------------------------------------------
 
-const workTaskCols = `t.id, t.project_id, t.space_id, t.title, t.description, t.status, t.status_note,
+const workTaskCols = `t.id, t.project_id, t.space_id, t.title, t.description, t.done_when, t.status, t.status_note,
 	t.assignee, t.due_on, t.created_by, t.created_at, t.updated_at, t.completed_at`
 
 // workTaskDst lists the scan targets matching workTaskCols.
 func workTaskDst(t *WorkTask) []any {
-	return []any{&t.ID, &t.ProjectID, &t.SpaceID, &t.Title, &t.Description, &t.Status, &t.StatusNote,
+	return []any{&t.ID, &t.ProjectID, &t.SpaceID, &t.Title, &t.Description, &t.DoneWhen, &t.Status, &t.StatusNote,
 		&t.Assignee, &t.DueOn, &t.CreatedBy, &t.CreatedAt, &t.UpdatedAt, &t.CompletedAt}
 }
 
 // CreateWorkTask adds a task and puts its project on the board (active).
 func (s *Store) CreateWorkTask(ctx context.Context, t *WorkTask) (*WorkTask, error) {
-	t.Title = strings.TrimSpace(t.Title)
-	if t.Title == "" {
-		return nil, fmt.Errorf("%w: title required", ErrInvalidInput)
+	t.Title, t.Description = strings.TrimSpace(t.Title), strings.TrimSpace(t.Description)
+	t.DoneWhen, t.StatusNote = strings.TrimSpace(t.DoneWhen), strings.TrimSpace(t.StatusNote)
+	var missing []string
+	for _, f := range [][2]string{
+		{t.Title, "title"}, {t.Description, "description (what it is for)"}, {t.DoneWhen, "done_when (how to tell it is finished)"},
+	} {
+		if f[0] == "" {
+			missing = append(missing, f[1])
+		}
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf(`%w: a task needs %s. Example: {"title":"Compare suppliers","description":"To choose who prints the brochure","done_when":"Three quotes are side by side in one table"}`,
+			ErrInvalidInput, strings.Join(missing, ", "))
 	}
 	if t.Status == "" {
 		t.Status = WorkTodo
@@ -320,7 +425,13 @@ func (s *Store) CreateWorkTask(ctx context.Context, t *WorkTask) (*WorkTask, err
 	if err := validDueOn(t.DueOn); err != nil {
 		return nil, err
 	}
+	if err := checkWorkNote(t.Status, t.StatusNote); err != nil {
+		return nil, err
+	}
 	if err := s.requireProject(ctx, t.ProjectID); err != nil {
+		return nil, err
+	}
+	if err := s.requireWorkGoal(ctx, t.ProjectID); err != nil {
 		return nil, err
 	}
 	if t.SpaceID == "" {
@@ -341,14 +452,14 @@ func (s *Store) CreateWorkTask(ctx context.Context, t *WorkTask) (*WorkTask, err
 	}
 	defer tx.Rollback() //nolint:errcheck
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO work_tasks(id, project_id, space_id, title, description, status, status_note,
+		INSERT INTO work_tasks(id, project_id, space_id, title, description, done_when, status, status_note,
 		                       assignee, due_on, created_by, created_at, updated_at, completed_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, t.ProjectID, t.SpaceID, t.Title, t.Description, t.Status, t.StatusNote,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, t.ProjectID, t.SpaceID, t.Title, t.Description, t.DoneWhen, t.Status, t.StatusNote,
 		t.Assignee, t.DueOn, t.CreatedBy, now, now, completed); err != nil {
 		return nil, translateErr(err)
 	}
-	if t.Status == WorkDone || t.Status == WorkCancelled {
+	if workOver(t.Status) {
 		// Recording past work must not reopen a finished project.
 		_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO work_projects(project_id) VALUES (?)`, t.ProjectID)
 	} else {
@@ -384,6 +495,7 @@ func getWorkTask(ctx context.Context, q queryRower, id string) (*WorkTask, error
 
 // ListWorkTasks lists visible tasks: needs_decision, blocked, doing,
 // todo, done, cancelled; most recently touched first within a status.
+// Each comes with its last report.
 func (s *Store) ListWorkTasks(ctx context.Context, f WorkFilter) ([]*WorkTask, error) {
 	where, args := workWhere(ctx, "t", [][2]string{
 		{"t.project_id", f.ProjectID}, {"t.status", f.Status}, {"t.assignee", f.Assignee}})
@@ -397,11 +509,29 @@ func (s *Store) ListWorkTasks(ctx context.Context, f WorkFilter) ([]*WorkTask, e
 		return nil, translateErr(err)
 	}
 	vals, err := mapRows[WorkTask](rows, func(r rowScanner, t *WorkTask) error { return r.Scan(workTaskDst(t)...) })
-	return ptrs(vals), err
+	if err != nil {
+		return nil, err
+	}
+	tasks := ptrs(vals)
+	byID := make(map[string]*WorkTask, len(tasks))
+	for _, t := range tasks {
+		byID[t.ID] = t
+	}
+	where, args = workWhere(ctx, "r", [][2]string{{"r.project_id", f.ProjectID}})
+	last, err := s.workReports(ctx, where+` AND r.id IN (SELECT MAX(id) FROM work_reports WHERE body != '' GROUP BY task_id)`, args, -1)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range last {
+		if t := byID[r.TaskID]; t != nil {
+			t.LastReport = r
+		}
+	}
+	return tasks, nil
 }
 
-// UpdateWorkTask applies a patch. A status change, a changed status note
-// or Report text is appended to the report log in the same transaction.
+// UpdateWorkTask applies a patch and appends its report to the log in the
+// same transaction.
 func (s *Store) UpdateWorkTask(ctx context.Context, id, by string, p WorkTaskPatch) (*WorkTask, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -414,15 +544,17 @@ func (s *Store) UpdateWorkTask(ctx context.Context, id, by string, p WorkTaskPat
 	}
 	from, oldNote := t.Status, t.StatusNote
 	for _, f := range []struct{ dst, src *string }{
-		{&t.Title, p.Title}, {&t.Description, p.Description}, {&t.Status, p.Status},
+		{&t.Title, p.Title}, {&t.Description, p.Description}, {&t.DoneWhen, p.DoneWhen}, {&t.Status, p.Status},
 		{&t.StatusNote, p.StatusNote}, {&t.Assignee, p.Assignee}, {&t.DueOn, p.DueOn},
 	} {
 		if f.src != nil {
 			*f.dst = strings.TrimSpace(*f.src)
 		}
 	}
-	if t.Title == "" {
-		return nil, fmt.Errorf("%w: title required", ErrInvalidInput)
+	// A task from before the fixed format may lack the last two; it only
+	// has to keep what it has.
+	if t.Title == "" || (p.Description != nil && t.Description == "") || (p.DoneWhen != nil && t.DoneWhen == "") {
+		return nil, fmt.Errorf("%w: title, description and done_when cannot be emptied", ErrInvalidInput)
 	}
 	if !validWorkStatus(t.Status) {
 		return nil, fmt.Errorf("%w: status must be one of: %s", ErrInvalidInput, strings.Join(WorkStatuses, ", "))
@@ -434,6 +566,15 @@ func (s *Store) UpdateWorkTask(ctx context.Context, id, by string, p WorkTaskPat
 	if changed && p.StatusNote == nil {
 		t.StatusNote = "" // the note explained the previous status
 	}
+	if err := checkWorkNote(t.Status, t.StatusNote); err != nil {
+		return nil, err
+	}
+	reporting := changed || t.StatusNote != oldNote || !p.WorkProgress.empty()
+	if reporting {
+		if err := p.WorkProgress.check(workOver(t.Status)); err != nil {
+			return nil, err
+		}
+	}
 	now := time.Now().UTC()
 	if t.Status != WorkDone {
 		t.CompletedAt = nil
@@ -441,17 +582,13 @@ func (s *Store) UpdateWorkTask(ctx context.Context, id, by string, p WorkTaskPat
 		t.CompletedAt = &now
 	}
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE work_tasks SET title = ?, description = ?, status = ?, status_note = ?, assignee = ?,
+		UPDATE work_tasks SET title = ?, description = ?, done_when = ?, status = ?, status_note = ?, assignee = ?,
 		       due_on = ?, updated_at = ?, completed_at = ? WHERE id = ?`,
-		t.Title, t.Description, t.Status, t.StatusNote, t.Assignee, t.DueOn, now, t.CompletedAt, id); err != nil {
+		t.Title, t.Description, t.DoneWhen, t.Status, t.StatusNote, t.Assignee, t.DueOn, now, t.CompletedAt, id); err != nil {
 		return nil, translateErr(err)
 	}
-	body := strings.TrimSpace(p.Report)
-	if body == "" && t.StatusNote != oldNote {
-		body = t.StatusNote
-	}
-	if changed || body != "" {
-		r := &WorkReport{ProjectID: t.ProjectID, TaskID: id, SpaceID: t.SpaceID, Body: body, CreatedBy: by, CreatedAt: now}
+	if reporting {
+		r := &WorkReport{ProjectID: t.ProjectID, TaskID: id, SpaceID: t.SpaceID, WorkProgress: p.WorkProgress, StatusNote: t.StatusNote, CreatedBy: by, CreatedAt: now}
 		if changed {
 			r.FromStatus, r.ToStatus = from, t.Status
 		}
@@ -469,14 +606,22 @@ func (s *Store) UpdateWorkTask(ctx context.Context, id, by string, p WorkTaskPat
 
 func insertWorkReport(ctx context.Context, tx *sql.Tx, r *WorkReport) error {
 	res, err := tx.ExecContext(ctx, `
-		INSERT INTO work_reports(project_id, task_id, space_id, body, from_status, to_status, created_by, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.ProjectID, nullable(r.TaskID), r.SpaceID, r.Body, r.FromStatus, r.ToStatus, r.CreatedBy, r.CreatedAt)
+		INSERT INTO work_reports(project_id, task_id, space_id, body, done_items, next_step, status_note, from_status, to_status, created_by, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.ProjectID, nullable(r.TaskID), r.SpaceID, r.Now, r.Done, r.Next, r.StatusNote, r.FromStatus, r.ToStatus, r.CreatedBy, r.CreatedAt)
 	if err != nil {
 		return translateErr(err)
 	}
-	r.ID, err = res.LastInsertId()
-	return err
+	if r.ID, err = res.LastInsertId(); err != nil {
+		return err
+	}
+	for _, m := range r.Metrics {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO work_metrics(report_id, name, value, unit) VALUES (?, ?, ?, ?)`,
+			r.ID, m.Name, *m.Value, m.Unit); err != nil {
+			return translateErr(err)
+		}
+	}
+	return nil
 }
 
 // resolveWorkTarget pins a report / artifact to its project and space:
@@ -508,11 +653,24 @@ func (s *Store) resolveWorkTarget(ctx context.Context, taskID string, projectID,
 // AddWorkReport appends a report about a task or a whole project. To
 // change a task's status along with the text, use UpdateWorkTask.
 func (s *Store) AddWorkReport(ctx context.Context, r *WorkReport) error {
-	r.Body = strings.TrimSpace(r.Body)
-	if r.Body == "" {
-		return fmt.Errorf("%w: body required", ErrInvalidInput)
-	}
 	if err := s.resolveWorkTarget(ctx, r.TaskID, &r.ProjectID, &r.SpaceID); err != nil {
+		return err
+	}
+	over := false
+	if r.TaskID != "" {
+		t, err := s.GetWorkTask(ctx, r.TaskID)
+		if err != nil {
+			return err
+		}
+		over = workOver(t.Status)
+	} else {
+		p, err := s.GetWorkProject(ctx, r.ProjectID)
+		if err != nil {
+			return err
+		}
+		over = p.State == "done"
+	}
+	if err := r.WorkProgress.check(over); err != nil {
 		return err
 	}
 	r.CreatedAt = time.Now().UTC()
@@ -546,19 +704,51 @@ func (s *Store) workWrite(ctx context.Context, projectID, taskID string, now tim
 // ListWorkReports lists visible reports, newest first.
 func (s *Store) ListWorkReports(ctx context.Context, f WorkFilter) ([]*WorkReport, error) {
 	where, args := workWhere(ctx, "r", [][2]string{{"r.project_id", f.ProjectID}, {"r.task_id", f.TaskID}})
+	return s.workReports(ctx, where, args, f.limit())
+}
+
+func (s *Store) workReports(ctx context.Context, where string, args []any, limit int) ([]*WorkReport, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT r.id, r.project_id, COALESCE(r.task_id,''), COALESCE(t.title,''), r.space_id, r.body,
+		SELECT r.id, r.project_id, COALESCE(r.task_id,''), COALESCE(t.title,''), r.space_id, r.body, r.done_items, r.next_step, r.status_note,
 		       r.from_status, r.to_status, r.created_by, r.created_at
 		  FROM work_reports r LEFT JOIN work_tasks t ON t.id = r.task_id`+where+`
-		 ORDER BY r.id DESC LIMIT ?`, append(args, f.limit())...)
+		 ORDER BY r.id DESC LIMIT ?`, append(args, limit)...)
 	if err != nil {
 		return nil, translateErr(err)
 	}
 	vals, err := mapRows[WorkReport](rows, func(c rowScanner, r *WorkReport) error {
-		return c.Scan(&r.ID, &r.ProjectID, &r.TaskID, &r.TaskTitle, &r.SpaceID, &r.Body,
+		return c.Scan(&r.ID, &r.ProjectID, &r.TaskID, &r.TaskTitle, &r.SpaceID, &r.Now, &r.Done, &r.Next, &r.StatusNote,
 			&r.FromStatus, &r.ToStatus, &r.CreatedBy, &r.CreatedAt)
 	})
-	return ptrs(vals), err
+	if err != nil || len(vals) == 0 {
+		return ptrs(vals), err
+	}
+	out := ptrs(vals)
+	byID := make(map[int64]*WorkReport, len(out))
+	for _, r := range out {
+		byID[r.ID] = r
+	}
+	// Newest first, so the range spans exactly the reports just read;
+	// numbers of rows outside the result are dropped by the lookup.
+	mrows, err := s.db.QueryContext(ctx, `SELECT report_id, name, value, unit FROM work_metrics
+		WHERE report_id BETWEEN ? AND ? ORDER BY report_id, rowid`, out[len(out)-1].ID, out[0].ID)
+	if err != nil {
+		return nil, translateErr(err)
+	}
+	type row struct {
+		id int64
+		m  WorkMetric
+	}
+	ms, err := mapRows[row](mrows, func(c rowScanner, x *row) error { return c.Scan(&x.id, &x.m.Name, &x.m.Value, &x.m.Unit) })
+	if err != nil {
+		return nil, err
+	}
+	for i := range ms {
+		if r := byID[ms[i].id]; r != nil {
+			r.Metrics = append(r.Metrics, &ms[i].m)
+		}
+	}
+	return out, nil
 }
 
 // ---- artifacts -------------------------------------------------------

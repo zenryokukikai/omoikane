@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -29,8 +30,20 @@ func workUser(w http.ResponseWriter, r *http.Request) (string, bool) {
 func workFilter(r *http.Request) store.WorkFilter {
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
+	limit = max(limit, 0) // negative means "everything" inside the store
 	return store.WorkFilter{ProjectID: q.Get("project_id"), TaskID: q.Get("task_id"),
 		Status: q.Get("status"), Assignee: q.Get("assignee"), Limit: limit}
+}
+
+// progressText joins the free text of a report for the secrets scan.
+func progressText(p store.WorkProgress) string {
+	parts := []string{p.Now, p.Done, p.Next}
+	for _, m := range p.Metrics {
+		if m != nil {
+			parts = append(parts, m.Name, m.Unit)
+		}
+	}
+	return strings.Join(parts, "\n")
 }
 
 // workReply writes v, or the store error.
@@ -83,7 +96,7 @@ func (h *Handler) workTaskCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var t store.WorkTask
-	if !decodeJSON(w, r, &t) || h.rejectIfSecrets(w, secrets.Doc{Title: t.Title, Body: t.Description, Symptom: t.StatusNote}) {
+	if !decodeJSON(w, r, &t) || h.rejectIfSecrets(w, secrets.Doc{Title: t.Title, Body: t.Description + "\n" + t.DoneWhen, Symptom: t.StatusNote}) {
 		return
 	}
 	t.CreatedBy = uid
@@ -113,17 +126,26 @@ func (h *Handler) workTaskPatch(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var p store.WorkTaskPatch
-	if !decodeJSON(w, r, &p) {
+	var req struct {
+		store.WorkTaskPatch
+		Report any `json:"report"` // free text, before the fixed format
+	}
+	if !decodeJSON(w, r, &req) {
 		return
 	}
+	if req.Report != nil {
+		writeError(w, http.StatusBadRequest, CodeBadRequest,
+			`report is no longer one free text: send now (where things stand), done (what got finished) and next (what happens next) as separate fields`, nil)
+		return
+	}
+	p := req.WorkTaskPatch
 	val := func(s *string) string {
 		if s == nil {
 			return ""
 		}
 		return *s
 	}
-	if h.rejectIfSecrets(w, secrets.Doc{Title: val(p.Title), Body: val(p.Description), Symptom: val(p.StatusNote), Resolution: p.Report}) {
+	if h.rejectIfSecrets(w, secrets.Doc{Title: val(p.Title), Body: val(p.Description) + "\n" + val(p.DoneWhen), Symptom: val(p.StatusNote), Resolution: progressText(p.WorkProgress)}) {
 		return
 	}
 	t, err := h.Store.UpdateWorkTask(httpCtx(r), chi.URLParam(r, "id"), uid, p)
@@ -144,12 +166,12 @@ func (h *Handler) workReportCreate(w http.ResponseWriter, r *http.Request) {
 		ProjectID string `json:"project_id"`
 		TaskID    string `json:"task_id"`
 		SpaceID   string `json:"space_id"`
-		Body      string `json:"body"`
+		store.WorkProgress
 	}
-	if !decodeJSON(w, r, &req) || h.rejectIfSecrets(w, secrets.Doc{Body: req.Body}) {
+	if !decodeJSON(w, r, &req) || h.rejectIfSecrets(w, secrets.Doc{Body: progressText(req.WorkProgress)}) {
 		return
 	}
-	rep := &store.WorkReport{ProjectID: req.ProjectID, TaskID: req.TaskID, SpaceID: req.SpaceID, Body: req.Body, CreatedBy: uid}
+	rep := &store.WorkReport{ProjectID: req.ProjectID, TaskID: req.TaskID, SpaceID: req.SpaceID, WorkProgress: req.WorkProgress, CreatedBy: uid}
 	err := h.Store.AddWorkReport(httpCtx(r), rep)
 	workReply(w, http.StatusCreated, rep, err)
 }

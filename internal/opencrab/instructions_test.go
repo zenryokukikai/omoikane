@@ -92,3 +92,11 @@ func TestInstructionsCarryConversationIntoDelegation(t *testing.T) {
 		}
 	}
 }
+
+// An open question about the overall state is answerable as it is: the
+// librarian must not ask back which matter is meant.
+func TestInstructionsOverallState(t *testing.T) {
+	if instr := Instructions("n", "u", "p", ""); !strings.Contains(instr, "聞き返さずにそのまま渡す") {
+		t.Error("no rule for questions about the overall state")
+	}
+}

@@ -480,14 +480,19 @@ AUTH="Authorization: Bearer $KB_TOKEN"; J="Content-Type: application/json"
 curl -s -H "$AUTH" "$KB_URL/v1/work"
 # Look before you add — the task may exist already
 curl -s -H "$AUTH" "$KB_URL/v1/work/tasks?project_id=<id>"
-# Add a task (also puts the project on the board)
+# A project says once what it is for (required before the first task)
+curl -s -X PUT -H "$AUTH" -H "$J" "$KB_URL/v1/work/projects/<id>" \
+  -d '{"goal":"who will be able to do what when this is finished"}'
+# Add a task. description = what it is for, done_when = how to tell it is finished
 curl -s -X POST -H "$AUTH" -H "$J" "$KB_URL/v1/work/tasks" \
-  -d '{"project_id":"<id>","title":"...","description":"...","assignee":"...","due_on":"2026-01-31"}'
-# Change status and report in one call
+  -d '{"project_id":"<id>","title":"...","description":"...","done_when":"...","assignee":"...","due_on":"2026-01-31"}'
+# Report, with a status change if there is one
 curl -s -X PATCH -H "$AUTH" -H "$J" "$KB_URL/v1/work/tasks/<task>" \
-  -d '{"status":"doing","report":"what was done, what is next"}'
-# Report without a status change (task_id, or project_id for the whole project)
-curl -s -X POST -H "$AUTH" -H "$J" "$KB_URL/v1/work/reports" -d '{"task_id":"<task>","body":"..."}'
+  -d '{"status":"doing","now":"...","done":"...","next":"...",
+       "metrics":[{"name":"Reviewed pages","value":12,"unit":"pages"}]}'
+# Report on the whole project instead of one task
+curl -s -X POST -H "$AUTH" -H "$J" "$KB_URL/v1/work/reports" \
+  -d '{"project_id":"<id>","now":"...","done":"...","next":"..."}'
 # Register an artifact: a link, or a file uploaded first via
 # /v1/attachments with role=deliverable
 curl -s -X POST -H "$AUTH" -H "$J" "$KB_URL/v1/work/artifacts" \
@@ -497,8 +502,21 @@ curl -s -H "$AUTH" "$KB_URL/v1/work/artifacts?project_id=<id>"
 
 - Status: `todo` `doing` `blocked` (stopped by something outside)
   `needs_decision` (a person must choose) `done` `cancelled`.
-- For `blocked` / `needs_decision`, put the reason or the question in
-  `status_note` — it is what people read on the board.
+- **Report format.** A call with a required field missing is refused, and
+  the error names the field.
+  - `now` (required) — where things stand, in one or two lines.
+  - `done` — what got finished since the last report.
+  - `next` (required unless the task is over) — what happens next.
+  - `metrics` — numbers you measured. Keep `name` and `unit` identical
+    from report to report: each name becomes one line on a chart at
+    `/work-stats`. Send only numbers you actually measured.
+  - `status_note` (required for `blocked` / `needs_decision`) — why it is
+    stopped, or the question and the choices.
+- **Write for someone who is not on the task.** The board is read by people
+  who have not seen your conversation. Use the language they work in, spell
+  out abbreviations and version numbers ("v14" -> "the 14th reading model,
+  now in training"), and never refer to a list the reader cannot see
+  ("item 2").
 - Progress is counted from finished tasks, so split work into tasks whose
   end can be checked. Mark `done` only what you verified.
 - Reports are append-only; correct a wrong one with a new one.

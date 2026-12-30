@@ -11,12 +11,19 @@ func TestWorkLifecycle(t *testing.T) {
 	if err := st.CreateProject(ctx, &Project{ID: "p-work", Name: "Work"}); err != nil {
 		t.Fatal(err)
 	}
+	str := func(s string) *string { return &s }
+	if _, err := st.CreateWorkTask(ctx, &WorkTask{ProjectID: "p-work", Title: "x", Description: "x", DoneWhen: "x"}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("task accepted in a project without a goal: %v", err)
+	}
 	if ps, _ := st.ListWorkProjects(ctx); len(ps) != 0 {
 		t.Fatalf("a project with no work must stay off the board: %+v", ps)
 	}
+	if err := st.SetWorkProject(ctx, "p-work", nil, str("goal")); err != nil {
+		t.Fatal(err)
+	}
 	add := func(title, status string) *WorkTask {
 		t.Helper()
-		task, err := st.CreateWorkTask(ctx, &WorkTask{ProjectID: "p-work", Title: title, Status: status, CreatedBy: "a"})
+		task, err := st.CreateWorkTask(ctx, &WorkTask{ProjectID: "p-work", Title: title, Description: "why", DoneWhen: "when", Status: status, CreatedBy: "a"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -26,13 +33,13 @@ func TestWorkLifecycle(t *testing.T) {
 	add("b", WorkDone)
 	add("c", WorkCancelled)
 
-	str := func(s string) *string { return &s }
-	got, err := st.UpdateWorkTask(ctx, a.ID, "bob", WorkTaskPatch{Status: str(WorkNeedsDecision), StatusNote: str("A or B?")})
+	say := func(now, next string) WorkProgress { return WorkProgress{Now: now, Next: next} }
+	got, err := st.UpdateWorkTask(ctx, a.ID, "bob", WorkTaskPatch{Status: str(WorkNeedsDecision), StatusNote: str("A or B?"), WorkProgress: say("compared", "ask")})
 	if err != nil || got.StatusNote != "A or B?" {
 		t.Fatalf("update: %+v %v", got, err)
 	}
 	// Leaving the state drops its reason; an edit alone adds no report.
-	got, err = st.UpdateWorkTask(ctx, a.ID, "bob", WorkTaskPatch{Status: str(WorkDoing), Report: "chose A"})
+	got, err = st.UpdateWorkTask(ctx, a.ID, "bob", WorkTaskPatch{Status: str(WorkDoing), WorkProgress: say("chose A", "build it")})
 	if err != nil || got.StatusNote != "" {
 		t.Fatalf("stale note kept: %+v %v", got, err)
 	}
@@ -43,7 +50,7 @@ func TestWorkLifecycle(t *testing.T) {
 	if err != nil || len(reports) != 2 {
 		t.Fatalf("reports: %+v %v", reports, err)
 	}
-	if r := reports[0]; r.Body != "chose A" || r.FromStatus != WorkNeedsDecision || r.ToStatus != WorkDoing || r.CreatedBy != "bob" {
+	if r := reports[0]; r.Now != "chose A" || r.Next != "build it" || r.FromStatus != WorkNeedsDecision || r.ToStatus != WorkDoing || r.CreatedBy != "bob" {
 		t.Fatalf("latest report: %+v", r)
 	}
 
@@ -56,7 +63,7 @@ func TestWorkLifecycle(t *testing.T) {
 	}
 
 	// Done and back again: completed_at follows the status.
-	got, _ = st.UpdateWorkTask(ctx, a.ID, "bob", WorkTaskPatch{Status: str(WorkDone)})
+	got, _ = st.UpdateWorkTask(ctx, a.ID, "bob", WorkTaskPatch{Status: str(WorkDone), WorkProgress: say("finished", "")})
 	if got.CompletedAt == nil {
 		t.Fatal("completed_at missing")
 	}
@@ -64,7 +71,7 @@ func TestWorkLifecycle(t *testing.T) {
 	if err := st.SetWorkProject(ctx, "p-work", str("done"), nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AddWorkReport(ctx, &WorkReport{ProjectID: "p-work", Body: "wrap-up", CreatedBy: "a"}); err != nil {
+	if err := st.AddWorkReport(ctx, &WorkReport{ProjectID: "p-work", WorkProgress: say("wrap-up", ""), CreatedBy: "a"}); err != nil {
 		t.Fatal(err)
 	}
 	if p, _ = st.GetWorkProject(ctx, "p-work"); p.State != "done" {
@@ -81,11 +88,17 @@ func TestWorkRejectsBadInput(t *testing.T) {
 	if err := st.CreateProject(ctx, &Project{ID: "p-work", Name: "Work"}); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.SetWorkProject(ctx, "p-work", nil, func() *string { g := "goal"; return &g }()); err != nil {
+		t.Fatal(err)
+	}
 	for name, task := range map[string]WorkTask{
 		"no title":   {ProjectID: "p-work"},
-		"no project": {ProjectID: "nope", Title: "x"},
-		"status":     {ProjectID: "p-work", Title: "x", Status: "90%"},
-		"due":        {ProjectID: "p-work", Title: "x", DueOn: "tomorrow"},
+		"no project": {ProjectID: "nope", Title: "x", Description: "x", DoneWhen: "x"},
+		"no purpose": {ProjectID: "p-work", Title: "x", DoneWhen: "x"},
+		"no end":     {ProjectID: "p-work", Title: "x", Description: "x"},
+		"no reason":  {ProjectID: "p-work", Title: "x", Description: "x", DoneWhen: "x", Status: WorkBlocked},
+		"status":     {ProjectID: "p-work", Title: "x", Description: "x", DoneWhen: "x", Status: "90%"},
+		"due":        {ProjectID: "p-work", Title: "x", Description: "x", DoneWhen: "x", DueOn: "tomorrow"},
 	} {
 		if _, err := st.CreateWorkTask(ctx, &task); !errors.Is(err, ErrInvalidInput) {
 			t.Errorf("%s: %v", name, err)
@@ -99,5 +112,54 @@ func TestWorkRejectsBadInput(t *testing.T) {
 		if err := st.AddWorkArtifact(ctx, &a); !errors.Is(err, ErrInvalidInput) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// The fixed format: what a report must say, and numbers that come back
+// with exactly the report they were measured at.
+func TestWorkReportFormat(t *testing.T) {
+	st, ctx := newTestStore(t), context.Background()
+	if err := st.CreateProject(ctx, &Project{ID: "p-work", Name: "Work"}); err != nil {
+		t.Fatal(err)
+	}
+	str := func(s string) *string { return &s }
+	if err := st.SetWorkProject(ctx, "p-work", nil, str("goal")); err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.CreateWorkTask(ctx, &WorkTask{ProjectID: "p-work", Title: "t", Description: "why", DoneWhen: "when", CreatedBy: "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := func(f float64) *float64 { return &f }
+	for name, p := range map[string]WorkTaskPatch{
+		"status without a report": {Status: str(WorkDoing)},
+		"no next while going on":  {WorkProgress: WorkProgress{Now: "n"}},
+		"stopped without reason":  {Status: str(WorkBlocked), WorkProgress: WorkProgress{Now: "n", Next: "x"}},
+		"metric without a value":  {WorkProgress: WorkProgress{Now: "n", Next: "x", Metrics: []*WorkMetric{{Name: "m"}}}},
+		"same metric twice":       {WorkProgress: WorkProgress{Now: "n", Next: "x", Metrics: []*WorkMetric{{Name: "m", Value: v(1)}, {Name: "m", Value: v(2)}}}},
+		"emptied end":             {DoneWhen: str(" ")},
+	} {
+		if _, err := st.UpdateWorkTask(ctx, task.ID, "a", p); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for _, n := range []float64{0, 2.5} {
+		if err := st.AddWorkReport(ctx, &WorkReport{TaskID: task.ID, CreatedBy: "a",
+			WorkProgress: WorkProgress{Now: "n", Next: "x", Metrics: []*WorkMetric{{Name: "m", Value: v(n), Unit: "%"}}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rs, err := st.ListWorkReports(ctx, WorkFilter{TaskID: task.ID})
+	if err != nil || len(rs) != 2 {
+		t.Fatalf("a refused report must leave no row: %+v %v", rs, err)
+	}
+	for i, want := range []float64{2.5, 0} {
+		if m := rs[i].Metrics; len(m) != 1 || *m[0].Value != want || m[0].Unit != "%" {
+			t.Fatalf("report %d metrics: %+v", i, m)
+		}
+	}
+	ts, err := st.ListWorkTasks(ctx, WorkFilter{ProjectID: "p-work"})
+	if err != nil || len(ts) != 1 || ts[0].LastReport == nil || ts[0].LastReport.ID != rs[0].ID {
+		t.Fatalf("last report on the task: %+v %v", ts, err)
 	}
 }

@@ -1,5 +1,7 @@
 {{define "content"}}
 <h1>仕事</h1>
+{{template "work-tabs" .}}
+{{template "work-kpis" .}}
 
 {{if .Work.Decision}}
 <h2>判断待ち</h2>
@@ -32,11 +34,11 @@
   {{range .Open}}{{if eq .Status "doing"}}
   <div class="work-task"><span class="work-st work-st-doing">進行中</span><div class="work-task-main">
     <a href="/work/tasks/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Title}}</a>
+    {{template "work-now" .}}
     <div class="work-meta">{{if .Assignee}}{{$.Work.Who .Assignee}} · {{end}}{{ago .UpdatedAt}}</div>
   </div></div>
   {{end}}{{end}}
-  {{with .LastReport}}<div class="work-last"><span class="work-meta">最後の報告 {{ago .CreatedAt}} · {{$.Work.Who .CreatedBy}}</span><br>
-    {{- if .Body}}{{trunc .Body 140}}{{else}}{{.TaskTitle}}: {{workStatus .FromStatus}} → {{workStatus .ToStatus}}{{end}}</div>
+  {{with .LastReport}}<div class="work-last">{{if not .TaskID}}{{trunc .Now 160}}<br>{{end}}<span class="work-meta">最後の報告 {{ago .CreatedAt}} · {{$.Work.Who .CreatedBy}}</span></div>
   {{else}}{{with .LastActivityAt}}<div class="work-last work-meta">最後の更新 {{ago .}}(報告はまだありません)</div>{{end}}{{end}}
 </section>
 {{else}}
@@ -48,7 +50,7 @@
   <summary>プロジェクトをここに出す</summary>
   <form class="work-form" onsubmit="return workBoard(event)">
     <label>プロジェクト<select name="id">{{range .Work.OffBoard}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></label>
-    <label>どうなったら完了か<textarea name="goal" rows="2"></textarea></label>
+    <label>目的(だれが何をできるようになるか)<textarea name="goal" rows="2" required></textarea></label>
     <button type="submit" class="btn">追加</button>
     <div class="work-err" hidden></div>
   </form>
@@ -60,7 +62,7 @@
   <form class="work-form" onsubmit="return workNew(event)">
     <label>名前<input name="name" required maxlength="200"></label>
     <label>ID(半角英数字とハイフン)<input name="id" required pattern="[a-z0-9][a-z0-9\-]*" maxlength="60" autocapitalize="off"></label>
-    <label>どうなったら完了か<textarea name="goal" rows="2"></textarea></label>
+    <label>目的(だれが何をできるようになるか)<textarea name="goal" rows="2" required></textarea></label>
     <button type="submit" class="btn">作る</button>
     <div class="work-err" hidden></div>
   </form>

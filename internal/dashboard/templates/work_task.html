@@ -6,12 +6,19 @@
 <p><span class="work-st work-st-{{$t.Status}}">{{workStatus $t.Status}}</span>
   <span class="work-meta">{{if $t.Assignee}}{{.Work.Who $t.Assignee}} · {{end}}{{if $t.DueOn}}期限 {{$t.DueOn}} · {{end}}最後の更新 {{ago $t.UpdatedAt}}</span></p>
 {{if $t.StatusNote}}<div class="banner work-note">{{$t.StatusNote}}</div>{{end}}
-{{if $t.Description}}<div class="md">{{renderContent .Ctx $t.Description .Token}}</div>{{end}}
+<dl class="work-prog work-prog-top">
+  {{with $t.LastReport}}<dt>今</dt><dd class="md">{{renderContent $.Ctx .Now $.Token}}</dd>
+  {{if .Next}}<dt>次</dt><dd class="md">{{renderContent $.Ctx .Next $.Token}}</dd>{{end}}{{end}}
+  {{if $t.DoneWhen}}<dt>終わりの条件</dt><dd class="md">{{renderContent .Ctx $t.DoneWhen .Token}}</dd>{{end}}
+  {{if $t.Description}}<dt>何のためか</dt><dd class="md">{{renderContent .Ctx $t.Description .Token}}</dd>{{end}}
+</dl>
+{{if .Work.Stats.Metrics}}<h2>数値の推移</h2>{{template "work-charts" .Work.Stats.Metrics}}{{end}}
 
 <h2>報告する</h2>
 <form class="work-form" onsubmit="return workReport(event)">
   <label>状態<select name="status">{{range workStatuses}}<option value="{{.}}"{{if eq . $t.Status}} selected{{end}}>{{workStatus .}}</option>{{end}}</select></label>
-  <label>内容(判断待ち・停止中にするときは、その理由)<textarea name="report" rows="3"></textarea></label>
+  <label>止まっている理由・決めてほしいこと(停止中と判断待ちのとき)<textarea name="status_note" rows="2">{{$t.StatusNote}}</textarea></label>
+  {{template "work-progress-fields" .}}
   <button type="submit" class="btn">報告</button>
   <div class="work-err" hidden></div>
 </form>
@@ -27,8 +34,8 @@
   <summary>タスクを編集</summary>
   <form class="work-form" onsubmit="return workSend(event, 'PATCH', '/v1/work/tasks/' + {{$t.ID}})">
     <label>やること<input name="title" required maxlength="300" value="{{$t.Title}}"></label>
-    <label>くわしく<textarea name="description" rows="4">{{$t.Description}}</textarea></label>
-    <label>停止・判断待ちの理由<textarea name="status_note" rows="2">{{$t.StatusNote}}</textarea></label>
+    <label>何のためか<textarea name="description" rows="3" required>{{$t.Description}}</textarea></label>
+    <label>終わりの条件<textarea name="done_when" rows="2" required>{{$t.DoneWhen}}</textarea></label>
     <label>担当<input name="assignee" list="work-people" value="{{.Work.Who $t.Assignee}}"></label>
     <label>期限<input name="due_on" type="date" value="{{$t.DueOn}}"></label>
     <button type="submit" class="btn">保存</button>
@@ -40,10 +47,10 @@
 <script>
 function workReport(ev){
   return workRun(ev, async function(f, d){
-    const changed = d.status !== {{$t.Status}}, text = d.report.trim();
-    if (!changed && !text) throw new Error('内容を書くか、状態を変えてください');
-    // The reason a task stops is shown on the board, so keep it on the task.
-    if (changed && text && (d.status === 'blocked' || d.status === 'needs_decision')) d.status_note = text;
+    const stopped = d.status === 'blocked' || d.status === 'needs_decision';
+    if (!stopped) delete d.status_note;
+    if (stopped && !d.status_note.trim()) throw new Error('止まっている理由か、決めてほしいことを書いてください');
+    workProgress(d, d.status === 'done' || d.status === 'cancelled');
     await workCall('PATCH', '/v1/work/tasks/' + {{$t.ID}}, d);
   });
 }

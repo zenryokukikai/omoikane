@@ -309,12 +309,17 @@ func newDashLeakFixture(t *testing.T) (*dashLeakFixture, *httptest.Server) {
 	srv := httptest.NewServer(rt)
 	t.Cleanup(srv.Close)
 	// Work tracking: task, report and artifact in the space.
+	goal, one := "goal", 1.0
+	if err := st.SetWorkProject(ctx, "p-leak", nil, &goal); err != nil {
+		t.Fatal(err)
+	}
 	wt, err := st.CreateWorkTask(ctx, &store.WorkTask{ProjectID: "p-leak", SpaceID: sp.ID, CreatedBy: "u-member",
-		Title: dashLeakMarker + " work task", Status: store.WorkBlocked, StatusNote: dashLeakMarker + " work note"})
+		Title: dashLeakMarker + " work task", Description: "x", DoneWhen: dashLeakMarker + " work end", Status: store.WorkBlocked, StatusNote: dashLeakMarker + " work note"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AddWorkReport(ctx, &store.WorkReport{TaskID: wt.ID, Body: dashLeakMarker + " work report", CreatedBy: "u-member"}); err != nil {
+	if err := st.AddWorkReport(ctx, &store.WorkReport{TaskID: wt.ID, CreatedBy: "u-member",
+		WorkProgress: store.WorkProgress{Now: dashLeakMarker + " work report", Next: "next", Metrics: []*store.WorkMetric{{Name: dashLeakMarker + " metric", Value: &one}}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.AddWorkArtifact(ctx, &store.WorkArtifact{TaskID: wt.ID, Title: dashLeakMarker + " work artifact",
@@ -423,6 +428,7 @@ func dashLeakRows() []dashLeakRow {
 		{name: "librarian icon (owner-only, uniform 404)", path: "/librarian-icon/{member}",
 			outsiderStatus: 404, memberSees: true},
 		{name: "work board", path: "/work", outsiderStatus: 200, memberSees: true},
+		{name: "work stats", path: "/work-stats", outsiderStatus: 200, memberSees: true},
 		{name: "work project page", path: "/work/{project}", outsiderStatus: 200, memberSees: true},
 		{name: "work task page", path: "/work/tasks/{worktask}", outsiderStatus: 404, memberSees: true},
 	}

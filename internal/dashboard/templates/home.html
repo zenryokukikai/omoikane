@@ -1,8 +1,7 @@
 {{define "content"}}
-{{/* Front page (UX pass 2026-11): the two things a person comes to do —
-     find and ask — first, then what is new to read. Librarian work
-     records are excluded from 新着 (home.go). Categories and projects
-     stay, folded. */}}
+{{/* The overview: what waits for the reader, what is stuck, how every
+     project is doing and what changed; each line leads one level down
+     (project, task, evidence). Find and ask stay on top, reading below. */}}
 
 <section class="home-hero">
   <form method="get" action="/search" class="search-hero">
@@ -16,6 +15,57 @@
     <button type="submit">💬 聞く</button>
   </form>
 </section>
+
+{{$o := .Work.Over}}
+{{template "work-kpis" .}}
+
+<h2>あなたの判断待ち{{if $o.Mine}}({{len $o.Mine}}){{end}}</h2>
+{{range $o.Mine}}{{template "work-decision-row" (dict "T" . "C" $)}}{{else}}<p class="muted">あなたの判断を待っている仕事はありません。</p>{{end}}
+{{if $o.Others}}
+<details class="work-fold"><summary>ほかの人の判断待ち({{len $o.Others}})</summary>
+  {{range $o.Others}}{{template "work-decision-row" (dict "T" . "C" $)}}{{end}}
+</details>
+{{template "work-js" .}}
+{{end}}
+
+<h2>止まっている仕事{{if $o.Stuck}}({{len $o.Stuck}}){{end}}</h2>
+{{if $o.Stuck}}
+<ul class="work-list">{{range $i, $s := $o.Stuck}}{{if lt $i 5}}{{template "work-stuck" (dict "S" $s "C" $)}}{{end}}{{end}}</ul>
+{{if gt (len $o.Stuck) 5}}<details class="work-fold"><summary>残りを見る</summary>
+  <ul class="work-list">{{range $i, $s := $o.Stuck}}{{if ge $i 5}}{{template "work-stuck" (dict "S" $s "C" $)}}{{end}}{{end}}</ul></details>{{end}}
+{{else}}<p class="muted">停止中、期限切れ、7日以上報告のない仕事はありません。</p>{{end}}
+
+<h2>プロジェクトの状況</h2>
+<p class="work-legend"><span class="work-seg-done"></span>完了 <span class="work-seg-doing"></span>進行中 <span class="work-seg-stopped"></span>停止中・判断待ち <span class="work-seg-todo"></span>これから</p>
+{{range $o.Lines}}
+<a class="work-bar-row work-line" href="/work/{{.P.ProjectID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">
+  <span class="work-bar-name">{{.P.Name}}</span>
+  <span class="work-meta">完了 {{.P.Done}} / 全 {{.P.Total}} 件{{with index .P.Counts "needs_decision"}} · <b>判断待ち {{.}}</b>{{end}}{{with index .P.Counts "blocked"}} · <b>停止中 {{.}}</b>{{end}}</span>
+  <span class="work-bar">{{range .Bar.Segs}}{{if .N}}<span class="work-seg-{{.Kind}}" style="flex-grow: {{.N}}" title="{{.Label}} {{.N}}件"></span>{{end}}{{end}}</span>
+  {{with .P.LastReport}}{{if .Now}}<span class="work-line-now">{{trunc .Now 110}}</span>{{end}}{{end}}
+  <span class="work-meta">{{with .P.LastReport}}最後の報告 {{ago .CreatedAt}}{{else}}報告はまだありません{{end}}{{if .Repos}} · {{$o.RepoDays}}日間に commit {{.Commits}}・PR 取り込み {{.Merged}}{{end}}</span>
+</a>
+{{else}}<p class="muted">進行中のプロジェクトはありません。</p>{{end}}
+{{if $o.Unregistered}}
+<details class="work-fold"><summary>仕事の登録がないまま動いているリポジトリ({{len $o.Unregistered}})</summary>
+  <p class="work-meta">{{$o.RepoDays}}日間に動きがあったものです。目的やタスクの登録がないため、進み具合は分かりません。</p>
+  <ul class="work-list">{{range $o.Unregistered}}
+    <li class="work-task"><div class="work-task-main">
+      <a href="{{if .Project}}/work/{{.Project}}{{if $.Token}}?token={{urlq $.Token}}{{end}}{{else}}/activity?view=repo&amp;q={{urlq .Repo}}{{if $.Token}}&amp;token={{urlq $.Token}}{{end}}{{end}}">{{repoShort .Repo}}</a>
+      <div class="work-meta">commit {{.Commits}} · PR 取り込み {{.Merged}} · 最後の動き {{.LastDate}}</div>
+    </div></li>{{end}}
+  </ul>
+</details>
+{{end}}
+
+<h2>前回見たときからの変化</h2>
+<p class="work-meta">{{ltime $o.Since "md"}} より後の記録</p>
+{{if $o.Changes}}
+<ul class="work-list">{{range $o.Changes}}{{template "work-change" (dict "X" . "C" $)}}{{end}}</ul>
+{{if $o.More}}<details class="work-fold"><summary>ほかの変化({{len $o.More}})</summary><ul class="work-list">{{range $o.More}}{{template "work-change" (dict "X" . "C" $)}}{{end}}</ul></details>{{end}}
+{{else}}<p class="muted">新しい記録はありません。</p>{{end}}
+
+<h2>読みもの</h2>
 
 {{if .LatestJournal}}
 <section class="home-journal">
@@ -115,4 +165,20 @@
   <div class="empty">プロジェクトはまだありません。</div>
   {{end}}
 </details>
+{{template "work-js" .}}
+{{end}}
+
+{{define "work-stuck"}}
+<li class="work-task"><span class="work-st work-st-blocked">{{.S.Why}}</span><div class="work-task-main">
+  <a href="/work/tasks/{{.S.T.ID}}{{if .C.Token}}?token={{urlq .C.Token}}{{end}}">{{.S.T.Title}}</a>
+  {{if .S.T.StatusNote}}<div class="work-note">{{.S.T.StatusNote}}</div>{{end}}
+  <div class="work-meta">{{.C.Work.ProjectName .S.T.ProjectID}}{{if .S.T.Assignee}} · {{.C.Work.Who .S.T.Assignee}}{{end}}{{if .S.T.DueOn}} · 期限 {{.S.T.DueOn}}{{end}} · 最後の報告 {{ago .S.Since}}</div>
+</div></li>
+{{end}}
+{{define "work-change"}}
+<li class="work-task"><span class="work-st">{{.X.Kind}}</span><div class="work-task-main">
+  <a href="{{.X.Link}}{{if .C.Token}}?token={{urlq .C.Token}}{{end}}">{{.X.Title}}</a>
+  {{if .X.Text}}<div class="work-note">{{trunc .X.Text 120}}</div>{{end}}
+  <div class="work-meta">{{with .C.Work.ProjectName .X.Project}}{{.}} · {{end}}{{ago .X.At}}{{if .X.By}} · {{.C.Work.Who .X.By}}{{end}}</div>
+</div></li>
 {{end}}

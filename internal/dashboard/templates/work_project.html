@@ -7,9 +7,6 @@
 {{template "work-count" .Work.Project}}
 {{with .Work.Project.LastActivityAt}}<p class="work-meta">最後の動き {{ago .}}</p>{{end}}
 
-{{if .Work.Stats.Trend}}{{template "work-charts" .Work.Stats.Trend}}{{end}}
-{{if .Work.Stats.Metrics}}<h2>数値の推移</h2>{{template "work-charts" .Work.Stats.Metrics}}{{end}}
-
 <h2>タスク</h2>
 <ul class="work-list">{{range .Work.Project.Open}}{{template "work-row" (dict "T" . "C" $)}}{{end}}</ul>
 <details class="work-fold">
@@ -33,6 +30,29 @@
 </details>
 {{end}}
 
+<h2>決めたこと</h2>
+{{if .Work.Decided}}<details class="work-fold"><summary>一覧を開く({{len .Work.Decided}})</summary>{{template "work-decided" .}}</details>
+{{else}}<p class="muted">まだ決めたことの記録がありません。</p>{{end}}
+
+{{if .Work.Stats.Trend}}<h2>進み具合の推移</h2>{{template "work-charts" .Work.Stats.Trend}}{{end}}
+{{if .Work.Stats.Metrics}}<h2>数値の推移</h2>{{template "work-charts" .Work.Stats.Metrics}}{{end}}
+
+<h2>リポジトリの動き</h2>
+{{range .Work.Repos}}
+<h3>{{repoShort .Repo}}</h3>
+<p class="work-meta">30日間に commit {{.Commits}} · PR 作成 {{.Opened}} · PR 取り込み {{.Merged}}{{if .CIFailed}} · CI 失敗 {{.CIFailed}}{{end}}</p>
+<ul class="work-list">{{range $i, $e := .Dailies}}{{if lt $i 3}}
+  <li class="work-task"><div class="work-task-main"><a href="/entries/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Title}}</a>
+    <div class="work-note">{{activityTeaser .Body 140}}</div></div></li>{{end}}{{end}}
+</ul>
+<a class="home-more" href="/activity?view=repo&amp;q={{urlq .Repo}}{{if $.Token}}&amp;token={{urlq $.Token}}{{end}}">日ごとの記録を全部見る</a>
+{{else}}<p class="muted">30日間の動きはありません。リポジトリの名前がプロジェクトの ID と違うときは、下の「プロジェクトの設定」で結び付けられます。</p>{{end}}
+
+<h2>知見</h2>
+{{if .Work.Entries}}{{template "work-entries" .}}
+<a class="home-more" href="/projects/{{.Work.Project.ProjectID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">全部見る</a>
+{{else}}<p class="muted">まだ知見がありません。</p>{{end}}
+
 <h2>成果物</h2>
 {{template "work-artifacts" .}}
 {{template "work-artifact-form" .}}
@@ -52,15 +72,25 @@
 
 <details class="work-fold">
   <summary>プロジェクトの設定</summary>
-  <form class="work-form" onsubmit="return workSend(event, 'PUT', '/v1/work/projects/' + encodeURIComponent({{.Work.Project.ProjectID}}))">
+  <form class="work-form" onsubmit="return workSettings(event)">
     <label>目的(だれが何をできるようになるか)<textarea name="goal" rows="2" required>{{.Work.Project.Goal}}</textarea></label>
     <label>状態<select name="state"><option value="active">進行中</option><option value="done"{{if eq .Work.Project.State "done"}} selected{{end}}>完了</option></select></label>
+    <label>リポジトリ(1行に1つ「組織/名前」)<textarea name="repos" rows="2">{{range .Work.Project.Repos}}{{.}}
+{{end}}</textarea></label>
     <button type="submit" class="btn">保存</button>
     <div class="work-err" hidden></div>
   </form>
 </details>
 {{template "work-people" .}}
 {{template "work-js" .}}
+<script>
+function workSettings(ev){
+  return workRun(ev, async function(f, d){
+    d.repos = d.repos.split('\n').map(function(l){ return l.trim(); }).filter(Boolean);
+    await workCall('PUT', '/v1/work/projects/' + encodeURIComponent({{.Work.Project.ProjectID}}), d);
+  });
+}
+</script>
 {{end}}
 
 {{define "work-row"}}

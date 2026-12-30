@@ -358,6 +358,7 @@ func (h *Handler) Mount(r chi.Router) {
 				r.With(write).Patch("/tasks/{id}", h.workTaskPatch)
 				r.With(write).Post("/tasks/{id}/answer", h.workTaskAnswer)
 				r.With(write).Post("/answers/{id}/received", h.workAnswerReceived)
+				r.With(read).Get("/decisions", h.workDecisionList)
 				r.With(read).Get("/reports", h.workReportList)
 				r.With(write).Post("/reports", h.workReportCreate)
 				r.With(read).Get("/artifacts", h.workArtifactList)

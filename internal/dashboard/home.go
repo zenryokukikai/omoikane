@@ -64,6 +64,10 @@ func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
 		pc.UseCaseList = cats
 	}
 	pc.Pagination = buildPagination(r, total, page, pageSize)
+	if pc.Work, err = h.newOverview(ctx, pc.Me); err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
 	h.render(w, "home", pc)
 }
 

@@ -6,7 +6,7 @@
 <p><span class="work-st work-st-{{$t.Status}}">{{workStatus $t.Status}}</span>
   <span class="work-meta">{{if $t.Assignee}}{{.Work.Who $t.Assignee}} · {{end}}{{if $t.DueOn}}期限 {{$t.DueOn}} · {{end}}最後の更新 {{ago $t.UpdatedAt}}</span></p>
 {{if $t.StatusNote}}<div class="banner work-note">{{$t.StatusNote}}</div>{{end}}
-{{if eq $t.Status "needs_decision"}}{{template "work-answer-form" $t}}{{end}}
+{{if eq $t.Status "needs_decision"}}{{if $t.Decision}}{{template "work-brief" (dict "D" $t.Decision "C" $)}}{{end}}{{template "work-answer-form" $t}}{{end}}
 {{if .Work.Answers}}<h2>回答</h2>{{template "work-answers" .}}{{end}}
 <dl class="work-prog work-prog-top">
   {{with $t.LastReport}}<dt>今</dt><dd class="md">{{renderContent $.Ctx .Now $.Token}}</dd>
@@ -18,12 +18,25 @@
 
 <h2>報告する</h2>
 <form class="work-form" onsubmit="return workReport(event)">
-  <label>状態<select name="status">{{range workStatuses}}<option value="{{.}}"{{if eq . $t.Status}} selected{{end}}>{{workStatus .}}</option>{{end}}</select></label>
+  <label>状態<select name="status" onchange="this.form.querySelector('[data-ask]').hidden = this.value !== 'needs_decision'">{{range workStatuses}}<option value="{{.}}"{{if eq . $t.Status}} selected{{end}}>{{workStatus .}}</option>{{end}}</select></label>
   <label>止まっている理由・決めてほしいこと(停止中と判断待ちのとき)<textarea name="status_note" rows="2">{{$t.StatusNote}}</textarea></label>
+  <fieldset class="work-options" data-ask{{if ne $t.Status "needs_decision"}} hidden{{end}}>
+    <label>決める人<input name="who" list="work-people" value="{{with $t.Decision}}{{$.Work.Who .Who}}{{end}}"></label>
+    <label>選択肢(1行に1つ「案 = 選ぶとどうなるか」。2つ以上)<textarea name="options" rows="3" placeholder="A社 = 3万円、5日で届く">{{with $t.Decision}}{{range .Options}}{{.Label}} = {{.Effect}}
+{{end}}{{end}}</textarea></label>
+    <label>おすすめの案<input name="recommend" value="{{with $t.Decision}}{{.Recommend}}{{end}}"></label>
+    <label>おすすめの理由<textarea name="reason" rows="2">{{with $t.Decision}}{{.Reason}}{{end}}</textarea></label>
+    <label>決めないとどうなるか<textarea name="if_undecided" rows="2">{{with $t.Decision}}{{.IfUndecided}}{{end}}</textarea></label>
+    <label>いつまでに(空欄 = 期限なし)<input name="needed_by" type="date" value="{{with $t.Decision}}{{if ne .NeededBy "none"}}{{.NeededBy}}{{end}}{{end}}"></label>
+    <label>根拠(1行に1つ。リンクや測った数字)<textarea name="evidence" rows="2">{{with $t.Decision}}{{range .Evidence}}{{.}}
+{{end}}{{end}}</textarea></label>
+  </fieldset>
   {{template "work-progress-fields" .}}
   <button type="submit" class="btn">報告</button>
   <div class="work-err" hidden></div>
 </form>
+
+{{if .Work.Entries}}<h2>関係する知見</h2>{{template "work-entries" .}}{{end}}
 
 <h2>成果物</h2>
 {{template "work-artifacts" .}}
@@ -52,6 +65,21 @@ function workReport(ev){
     const stopped = d.status === 'blocked' || d.status === 'needs_decision';
     if (!stopped) delete d.status_note;
     if (stopped && !d.status_note.trim()) throw new Error('止まっている理由か、決めてほしいことを書いてください');
+    const lines = function(s){ return s.split('\n').map(function(l){ return l.trim(); }).filter(Boolean); };
+    if (d.status === 'needs_decision') {
+      const labels = {who: '決める人', recommend: 'おすすめの案', reason: 'おすすめの理由', if_undecided: '決めないとどうなるか', evidence: '根拠'};
+      for (const k in labels) if (!d[k].trim()) throw new Error(labels[k] + 'を書いてください');
+      const options = lines(d.options).map(function(l){
+        const m = l.match(/^(.+?)\s*[=＝]\s*(.+)$/);
+        if (!m) throw new Error('選択肢は「案 = 選ぶとどうなるか」の形で書いてください: ' + l);
+        return {label: m[1], effect: m[2]};
+      });
+      if (options.length < 2) throw new Error('選択肢を2つ以上書いてください');
+      if (!options.some(function(o){ return o.label === d.recommend.trim(); })) throw new Error('おすすめの案は、選択肢のどれかと同じ名前にしてください');
+      d.decision = {who: d.who, options: options, recommend: d.recommend, reason: d.reason, if_undecided: d.if_undecided,
+        needed_by: d.needed_by || 'none', evidence: lines(d.evidence)};
+    }
+    ['who', 'options', 'recommend', 'reason', 'if_undecided', 'needed_by', 'evidence'].forEach(function(k){ delete d[k]; });
     workProgress(d, d.status === 'done' || d.status === 'cancelled');
     await workCall('PATCH', '/v1/work/tasks/' + {{$t.ID}}, d);
   });

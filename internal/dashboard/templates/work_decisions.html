@@ -1,0 +1,11 @@
+{{define "content"}}
+<h1>決めたこと</h1>
+{{template "work-tabs" .}}
+<form class="work-filter" method="get" action="/work-decisions">
+  <label>プロジェクト<select name="project" onchange="this.form.submit()"><option value="">すべて</option>
+    {{range .Work.Active}}<option value="{{.ProjectID}}"{{if eq .ProjectID $.Work.Filter}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  {{if .Token}}<input type="hidden" name="token" value="{{.Token}}">{{end}}
+  <noscript><button type="submit" class="btn">絞り込む</button></noscript>
+</form>
+{{template "work-decided" .}}
+{{end}}

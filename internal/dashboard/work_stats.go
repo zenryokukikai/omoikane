@@ -16,13 +16,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zenryokukikai/omoikane/internal/overview"
 	"github.com/zenryokukikai/omoikane/internal/store"
 )
-
-var workZone = time.FixedZone("JST", 9*60*60)
-
-// quietDays: an ongoing task without a report for this long is flagged.
-const quietDays = 7
 
 type workStatsFilter struct {
 	Days    int // 0 = since the first task
@@ -101,15 +97,9 @@ func allTasks(board []*store.WorkProject) []*store.WorkTask {
 	return out
 }
 
-// workDay is the JST calendar day of t.
-func workDay(t time.Time) time.Time {
-	y, m, d := t.In(workZone).Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, workZone)
-}
-
 func newWorkStats(v *workView, tasks []*store.WorkTask, reports []*store.WorkReport, f workStatsFilter) *workStats {
 	now := time.Now()
-	today := workDay(now)
+	today := overview.Day(now)
 	st := &workStats{AllLink: f.link("st", "")}
 	who := func(t *store.WorkTask) string {
 		if t.Assignee == "" {
@@ -143,8 +133,8 @@ func newWorkStats(v *workView, tasks []*store.WorkTask, reports []*store.WorkRep
 		{"late", "期限切れ", true, func(t *store.WorkTask, _ workRow) bool {
 			return workSegKind(t.Status) != "done" && t.DueOn != "" && t.DueOn < today.Format("2006-01-02")
 		}},
-		{"quiet", fmt.Sprintf("進行中で%d日以上報告なし", quietDays), true, func(t *store.WorkTask, r workRow) bool {
-			return t.Status == store.WorkDoing && now.Sub(r.Reported) >= quietDays*24*time.Hour
+		{"quiet", fmt.Sprintf("進行中で%d日以上報告なし", overview.QuietDays), true, func(t *store.WorkTask, r workRow) bool {
+			return t.Status == store.WorkDoing && now.Sub(r.Reported) >= overview.QuietDays*24*time.Hour
 		}},
 		{"done", "完了", false, func(t *store.WorkTask, _ workRow) bool {
 			return t.Status == store.WorkDone && (t.CompletedAt == nil || !t.CompletedAt.Before(from))
@@ -163,7 +153,7 @@ func newWorkStats(v *workView, tasks []*store.WorkTask, reports []*store.WorkRep
 			r.Reported = t.LastReport.CreatedAt
 		}
 		if t.CompletedAt != nil {
-			r.Finished = t.CompletedAt.In(workZone).Format("2006-01-02")
+			r.Finished = t.CompletedAt.In(overview.Zone).Format("2006-01-02")
 		}
 		st.Rows = append(st.Rows, r)
 	}
@@ -286,7 +276,7 @@ func trendCharts(tasks []*store.WorkTask, reports []*store.WorkReport, from, tod
 			s = v
 		}
 		log[t.ID] = append([]statusChange{{t.CreatedAt, s}}, log[t.ID]...)
-		if d := workDay(t.CreatedAt); d.Before(start) {
+		if d := overview.Day(t.CreatedAt); d.Before(start) {
 			start = d
 		}
 	}
@@ -365,7 +355,7 @@ func metricCharts(reports []*store.WorkReport) []workChart {
 				idx[key] = i
 				all = append(all, &series{title: m.Name, sub: r.TaskTitle, unit: m.Unit})
 			}
-			all[i].pts = append(all[i].pts, chartPt{r.CreatedAt.In(workZone), *m.Value})
+			all[i].pts = append(all[i].pts, chartPt{r.CreatedAt.In(overview.Zone), *m.Value})
 		}
 	}
 	var out []workChart
@@ -448,7 +438,7 @@ func chartOpen(b *strings.Builder, label string, min, max, step float64) (y func
 
 func chartDates(b *strings.Builder, first, last time.Time) {
 	layout := "1/2"
-	if workDay(first).Equal(workDay(last)) && !first.Equal(last) {
+	if overview.Day(first).Equal(overview.Day(last)) && !first.Equal(last) {
 		layout = "15:04"
 	}
 	fmt.Fprintf(b, `<text x="%g" y="%g">%s</text>`, chartL, chartH-5, first.Format(layout))

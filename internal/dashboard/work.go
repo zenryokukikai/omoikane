@@ -21,6 +21,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/zenryokukikai/omoikane/internal/overview"
 	"github.com/zenryokukikai/omoikane/internal/store"
 )
 
@@ -39,9 +40,9 @@ type workView struct {
 	Artifacts []*store.WorkArtifact
 	Answers   []*store.WorkAnswer // of the task; on the board, those not received yet
 
-	Over    *overview            // home
+	Over    *overview.Overview   // home
 	Decided []*store.WorkDecided // /work-decisions, project page
-	Repos   []*repoAct           // project page
+	Repos   []*overview.Repo     // project page
 	Entries []*store.Entry       // project page: its knowledge; task page: what the task refers to
 	Tab     string               // "decisions" on /work-decisions
 	Filter  string               // selected project there
@@ -63,24 +64,6 @@ func (v *workView) Who(id string) string {
 
 // ProjectName labels a task on the cross-project lists.
 func (v *workView) ProjectName(id string) string { return v.projectNames[id] }
-
-func workStatusLabel(s string) string {
-	switch s {
-	case store.WorkTodo:
-		return "これから"
-	case store.WorkDoing:
-		return "進行中"
-	case store.WorkBlocked:
-		return "停止中"
-	case store.WorkNeedsDecision:
-		return "判断待ち"
-	case store.WorkDone:
-		return "完了"
-	case store.WorkCancelled:
-		return "取りやめ"
-	}
-	return s
-}
 
 // ago is the age of a record, so work nobody has reported on for weeks
 // does not look current.
@@ -221,13 +204,13 @@ func (h *Handler) workProjectPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v.projectNames[id] = p.Name
-	acts, err := h.repoActivity(ctx, 30)
+	acts, err := overview.Repos(ctx, h.Store, 30)
 	if err != nil {
 		workFail(w, r, err)
 		return
 	}
 	for _, a := range acts {
-		if ownsRepo(p, a.Repo) {
+		if overview.OwnsRepo(p, a.Repo) {
 			v.Repos = append(v.Repos, a)
 		}
 	}

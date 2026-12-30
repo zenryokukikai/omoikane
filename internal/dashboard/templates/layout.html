@@ -185,6 +185,7 @@
   <dt>決めないと</dt><dd class="md">{{renderContent .C.Ctx .D.IfUndecided .C.Token}}</dd>
   <dt>いつまでに</dt><dd>{{if eq .D.NeededBy "none"}}期限なし{{else}}{{.D.NeededBy}}{{end}}</dd>
   <dt>根拠</dt><dd class="md">{{range .D.Evidence}}{{renderContent $.C.Ctx . $.C.Token}}{{end}}</dd>
+  {{if .D.By}}<dt>まとめた人</dt><dd>{{.C.Work.Who .D.By}}</dd>{{end}}
 </dl>
 {{end}}
 {{define "work-decision-meta"}}<div class="work-meta">{{.C.Work.ProjectName .T.ProjectID}} · 決める人 {{with decider .T}}{{$.C.Work.Who .}}{{else}}未定{{end}} · {{ago .T.UpdatedAt}}

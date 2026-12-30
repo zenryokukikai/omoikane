@@ -22,6 +22,9 @@ type WorkDecision struct {
 	IfUndecided string        `json:"if_undecided"`
 	NeededBy    string        `json:"needed_by"` // YYYY-MM-DD, or "none"
 	Evidence    []string      `json:"evidence"`  // links, entry ids, measured facts
+	// By is the user who wrote this material, set by the server: it need
+	// not be the one who asked (work_tasks.asked_by).
+	By string `json:"by,omitempty"`
 }
 
 // WorkOption is one choice and what taking it means.

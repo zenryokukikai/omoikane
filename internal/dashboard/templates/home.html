@@ -25,7 +25,6 @@
 <details class="work-fold"><summary>ほかの人の判断待ち({{len $o.Others}})</summary>
   {{range $o.Others}}{{template "work-decision-row" (dict "T" . "C" $)}}{{end}}
 </details>
-{{template "work-js" .}}
 {{end}}
 
 <h2>止まっている仕事{{if $o.Stuck}}({{len $o.Stuck}}){{end}}</h2>

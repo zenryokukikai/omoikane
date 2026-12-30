@@ -159,7 +159,8 @@
 {{end}}
 
 {{define "work-kpis"}}
-<div class="work-kpis">{{range .Work.Stats.KPIs}}<a class="work-kpi{{if .Warn}} work-kpi-warn{{end}}" href="{{.Link}}"><b>{{.N}}</b><span>{{.Label}}</span></a>{{end}}</div>
+<div class="work-kpis">{{range .Work.Stats.KPIs}}<a class="work-kpi{{if .Warn}} work-kpi-warn{{end}}" href="{{.Link}}"><b>{{.N}}</b><span>{{.Label}}</span>{{with .Past}}<span class="work-past">{{.}}</span>{{end}}</a>{{end}}</div>
+{{with .Work.Stats.NoPast}}<p class="work-meta">{{.}}</p>{{end}}
 {{end}}
 
 {{define "work-answer-form"}}
@@ -190,15 +191,6 @@
 {{end}}
 {{define "work-decision-meta"}}<div class="work-meta">{{.C.Work.ProjectName .T.ProjectID}} · 決める人 {{with decider .T}}{{$.C.Work.Who .}}{{else}}未定{{end}} · {{ago .T.UpdatedAt}}
     {{- with .T.Decision}}{{if ne .NeededBy "none"}} · <b>{{.NeededBy}} まで{{if workPast .NeededBy}}(過ぎています){{end}}</b>{{end}}{{end}}</div>{{end}}
-{{define "work-decision"}}
-<section class="work-card">
-  <h3><a href="/work/tasks/{{.T.ID}}{{if .C.Token}}?token={{urlq .C.Token}}{{end}}">{{.T.Title}}</a></h3>
-  {{template "work-decision-meta" .}}
-  <div class="md">{{renderContent .C.Ctx .T.StatusNote .C.Token}}</div>
-  {{if .T.Decision}}{{template "work-brief" (dict "D" .T.Decision "C" .C)}}{{end}}
-  <details class="work-fold"><summary>回答する</summary>{{template "work-answer-form" .T}}</details>
-</section>
-{{end}}
 {{define "work-decision-row"}}{{/* overview: one line each, all of it on tap */}}
 <details class="work-ask-row"><summary>{{.T.Title}}{{template "work-decision-meta" .}}</summary>
   <div class="md">{{renderContent .C.Ctx .T.StatusNote .C.Token}}</div>
@@ -226,6 +218,21 @@
 </div>
 {{else}}<p class="muted">まだ決めたことの記録がありません。</p>{{end}}
 {{end}}
+{{define "work-stuck-groups"}}{{/* one line per person or thing waited for, the tasks on tap */}}
+{{range .Work.Stuck}}
+<details class="work-ask-row"><summary>{{if .For}}{{.For}} 待ち{{else}}だれ・何を待っているか記録なし{{end}} <b>{{len .Items}}件</b>
+  {{with index .Items 0}}<div class="work-meta">最も長いもの: {{trunc .T.Title 40}}(最後の報告 {{ago .Since}})</div>{{end}}</summary>
+  <ul class="work-list">{{range .Items}}
+    <li class="work-task"><span class="work-st work-st-blocked">{{.Why}}</span><div class="work-task-main">
+      <a href="/work/tasks/{{.T.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.T.Title}}</a>
+      {{if .T.StatusNote}}<div class="work-note">{{.T.StatusNote}}</div>{{end}}
+      <div class="work-meta">{{if not $.Work.Project}}{{$.Work.ProjectName .T.ProjectID}} · {{end}}{{if .T.Assignee}}担当 {{$.Work.Who .T.Assignee}} · {{end}}{{if .T.DueOn}}期限 {{.T.DueOn}} · {{end}}最後の報告 {{ago .Since}}</div>
+    </div></li>{{end}}
+  </ul>
+</details>
+{{end}}
+{{end}}
+{{define "project-status-note"}}AI が仕事の記録と GitHub からまとめたもので、担当者の報告ではありません · {{ltime .At "md"}} 時点{{if .Newer}} · <b>この後に新しい報告 {{.Newer}}件</b>{{end}}{{end}}
 {{define "repo-status"}}{{/* AI summary; the caller passes *repoStatus */}}
 <dl class="work-prog">
   <dt>何のためか</dt><dd>{{.About}}</dd>

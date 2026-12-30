@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/zenryokukikai/omoikane/internal/overview"
@@ -67,7 +68,7 @@ func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
 		pc.UseCaseList = cats
 	}
 	pc.Pagination = buildPagination(r, total, page, pageSize)
-	if pc.Work, err = h.overviewView(ctx, pc.Me); err != nil {
+	if pc.Work, err = h.overviewView(ctx, pc.Me, pc.Token); err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
@@ -76,7 +77,11 @@ func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
 
 // overviewView is the overview as the front page shows it. Loading the
 // page is a visit: the next one lists what changed after it.
-func (h *Handler) overviewView(ctx context.Context, me *store.User) (*workView, error) {
+func (h *Handler) overviewView(ctx context.Context, me *store.User, token string) (*workView, error) {
+	activity := "/activity"
+	if token != "" {
+		activity += "?token=" + url.QueryEscape(token)
+	}
 	v, err := h.newWorkView(ctx)
 	if err != nil {
 		return nil, err
@@ -91,7 +96,9 @@ func (h *Handler) overviewView(ctx context.Context, me *store.User) (*workView, 
 		return nil, err
 	}
 	v.projectNames = v.Over.Names
-	v.Stats = newWorkStats(v, v.Over.Tasks, nil, workStatsFilter{})
+	v.Stuck = overview.GroupStuck(v.Over.Stuck)
+	v.Stats = newWorkStats(v, v.Over.Tasks, v.Over.Reports, workStatsFilter{token: token})
+	v.Stats.addWeek(v.Over.Week, activity)
 	return v, nil
 }
 

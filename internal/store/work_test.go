@@ -92,13 +92,15 @@ func TestWorkRejectsBadInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, task := range map[string]WorkTask{
-		"no title":   {ProjectID: "p-work"},
-		"no project": {ProjectID: "nope", Title: "x", Description: "x", DoneWhen: "x"},
-		"no purpose": {ProjectID: "p-work", Title: "x", DoneWhen: "x"},
-		"no end":     {ProjectID: "p-work", Title: "x", Description: "x"},
-		"no reason":  {ProjectID: "p-work", Title: "x", Description: "x", DoneWhen: "x", Status: WorkBlocked},
-		"status":     {ProjectID: "p-work", Title: "x", Description: "x", DoneWhen: "x", Status: "90%"},
-		"due":        {ProjectID: "p-work", Title: "x", Description: "x", DoneWhen: "x", DueOn: "tomorrow"},
+		"no title":    {ProjectID: "p-work"},
+		"no project":  {ProjectID: "nope", Title: "x", Description: "x", DoneWhen: "x"},
+		"no purpose":  {ProjectID: "p-work", Title: "x", DoneWhen: "x"},
+		"no end":      {ProjectID: "p-work", Title: "x", Description: "x"},
+		"no reason":   {ProjectID: "p-work", Title: "x", Description: "x", DoneWhen: "x", Status: WorkBlocked},
+		"no one":      {ProjectID: "p-work", Title: "x", Description: "x", DoneWhen: "x", Status: WorkBlocked, StatusNote: "x"},
+		"not stopped": {ProjectID: "p-work", Title: "x", Description: "x", DoneWhen: "x", WaitingFor: "Bob"},
+		"status":      {ProjectID: "p-work", Title: "x", Description: "x", DoneWhen: "x", Status: "90%"},
+		"due":         {ProjectID: "p-work", Title: "x", Description: "x", DoneWhen: "x", DueOn: "tomorrow"},
 	} {
 		if _, err := st.CreateWorkTask(ctx, &task); !errors.Is(err, ErrInvalidInput) {
 			t.Errorf("%s: %v", name, err)
@@ -161,5 +163,38 @@ func TestWorkReportFormat(t *testing.T) {
 	ts, err := st.ListWorkTasks(ctx, WorkFilter{ProjectID: "p-work"})
 	if err != nil || len(ts) != 1 || ts[0].LastReport == nil || ts[0].LastReport.ID != rs[0].ID {
 		t.Fatalf("last report on the task: %+v %v", ts, err)
+	}
+}
+
+// Stopped work names who has to move; work stopped before that existed can
+// be completed without a report, and moving on clears the name.
+func TestWorkWaitingFor(t *testing.T) {
+	st, ctx := newTestStore(t), context.Background()
+	str := func(s string) *string { return &s }
+	if err := st.CreateProject(ctx, &Project{ID: "p-work", Name: "Work"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetWorkProject(ctx, "p-work", nil, str("goal")); err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.CreateWorkTask(ctx, &WorkTask{ProjectID: "p-work", Title: "t", Description: "x", DoneWhen: "x", Status: WorkBlocked, StatusNote: "no reply", WaitingFor: "Bob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.Exec(`UPDATE work_tasks SET waiting_for = ''`); err != nil {
+		t.Fatal(err)
+	}
+	report := WorkProgress{Now: "n", Next: "x"}
+	if _, err := st.UpdateWorkTask(ctx, task.ID, "a", WorkTaskPatch{WorkProgress: report}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("report on a stopped task without waiting_for: %v", err)
+	}
+	if got, err := st.UpdateWorkTask(ctx, task.ID, "a", WorkTaskPatch{WaitingFor: str("Carol")}); err != nil || got.WaitingFor != "Carol" {
+		t.Fatalf("fill in: %+v %v", got, err)
+	}
+	if rs, err := st.ListWorkReports(ctx, WorkFilter{TaskID: task.ID}); err != nil || len(rs) != 0 {
+		t.Fatalf("filling in is not a report: %+v %v", rs, err)
+	}
+	if got, err := st.UpdateWorkTask(ctx, task.ID, "a", WorkTaskPatch{Status: str(WorkDoing), WorkProgress: report}); err != nil || got.WaitingFor != "" {
+		t.Fatalf("moving on: %+v %v", got, err)
 	}
 }

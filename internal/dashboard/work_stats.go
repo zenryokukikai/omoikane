@@ -53,6 +53,7 @@ type workOpt struct {
 type workKPI struct {
 	Label, Link string
 	N           int
+	Past        string // the earlier value and the difference; "" = none
 	Warn        bool
 }
 
@@ -83,6 +84,7 @@ type workStats struct {
 	Page                          bool // the /work-stats page itself
 	Periods, ProjectOpts, WhoOpts []workOpt
 	KPIs                          []workKPI
+	NoPast                        string      // why no earlier values are shown
 	Trend, Metrics, MoreMetrics   []workChart // MoreMetrics: folded on /work-stats
 	ByProject, ByWho              []workBar
 	Rows, Table                   []workRow
@@ -121,28 +123,6 @@ func newWorkStats(v *workView, tasks []*store.WorkTask, reports []*store.WorkRep
 		}
 	}
 
-	// The headline numbers; each opens the matching rows of the table.
-	kinds := []struct {
-		key, label string
-		warn       bool
-		match      func(*store.WorkTask, workRow) bool
-	}{
-		{"open", "残り", false, func(t *store.WorkTask, _ workRow) bool { return workSegKind(t.Status) != "done" }},
-		{"doing", "進行中", false, func(t *store.WorkTask, _ workRow) bool { return t.Status == store.WorkDoing }},
-		{"stopped", "停止中・判断待ち", true, func(t *store.WorkTask, _ workRow) bool { return workSegKind(t.Status) == "stopped" }},
-		{"late", "期限切れ", true, func(t *store.WorkTask, _ workRow) bool {
-			return workSegKind(t.Status) != "done" && t.DueOn != "" && t.DueOn < today.Format("2006-01-02")
-		}},
-		{"quiet", fmt.Sprintf("進行中で%d日以上報告なし", overview.QuietDays), true, func(t *store.WorkTask, r workRow) bool {
-			return t.Status == store.WorkDoing && now.Sub(r.Reported) >= overview.QuietDays*24*time.Hour
-		}},
-		{"done", "完了", false, func(t *store.WorkTask, _ workRow) bool {
-			return t.Status == store.WorkDone && (t.CompletedAt == nil || !t.CompletedAt.Before(from))
-		}},
-	}
-	if f.Days > 0 {
-		kinds[len(kinds)-1].label = fmt.Sprintf("%d日間に完了", f.Days)
-	}
 	order := map[string]int{}
 	for i, s := range store.WorkStatuses {
 		order[s] = i
@@ -158,17 +138,29 @@ func newWorkStats(v *workView, tasks []*store.WorkTask, reports []*store.WorkRep
 		st.Rows = append(st.Rows, r)
 	}
 	st.Table = st.Rows
-	for _, k := range kinds {
-		var match []workRow
-		for _, r := range st.Rows {
-			if r.T.Status != store.WorkCancelled && k.match(r.T, r) {
-				match = append(match, r)
+	hist := overview.NewHistory(in, reports)
+	pastLabel := fmt.Sprintf("%d日前", overview.CompareDays)
+	for _, n := range overview.Numbers(in, hist, f.Days, now) {
+		k := workKPI{Label: n.Label, N: n.N, Link: f.link("st", n.Key), Warn: n.Warn && n.N > 0}
+		if n.Before != nil {
+			label := pastLabel
+			if n.Key == "done" && f.Days > 0 {
+				label = fmt.Sprintf("前の%d日間", f.Days)
+			}
+			k.Past = pastText(label, *n.Before, n.N)
+		}
+		st.KPIs = append(st.KPIs, k)
+		if f.St == n.Key {
+			st.StLabel, st.Table = n.Label, nil
+			for _, r := range st.Rows {
+				if overview.Counts(n.Key, r.T, f.Days, now) {
+					st.Table = append(st.Table, r)
+				}
 			}
 		}
-		st.KPIs = append(st.KPIs, workKPI{Label: k.label, N: len(match), Link: f.link("st", k.key), Warn: k.warn && len(match) > 0})
-		if f.St == k.key {
-			st.Table, st.StLabel = match, k.label
-		}
+	}
+	if from := hist.Start.AddDate(0, 0, overview.CompareDays); !hist.Start.IsZero() && from.After(now) {
+		st.NoPast = fmt.Sprintf("仕事の記録が始まって%d日たっていないため、%sとの比較は %s から出ます。", overview.CompareDays, pastLabel, from.In(overview.Zone).Format("1/2"))
 	}
 
 	st.ByProject = workBars(in, func(t *store.WorkTask) (string, string) {
@@ -189,7 +181,7 @@ func newWorkStats(v *workView, tasks []*store.WorkTask, reports []*store.WorkRep
 			seen = append(seen, r)
 		}
 	}
-	st.Trend = trendCharts(in, seen, from, today)
+	st.Trend = trendCharts(in, hist, from, today)
 	inPeriod := seen[:0:0]
 	for _, r := range seen {
 		if !r.CreatedAt.Before(from) {
@@ -198,6 +190,25 @@ func newWorkStats(v *workView, tasks []*store.WorkTask, reports []*store.WorkRep
 	}
 	st.Metrics = metricCharts(inPeriod)
 	return st
+}
+
+// pastText is an earlier value and how the number moved since.
+func pastText(label string, before, now int) string {
+	if before == now {
+		return label + "と同じ"
+	}
+	return fmt.Sprintf("%s %d(%+d)", label, before, now-before)
+}
+
+// addWeek adds repository activity to the headline numbers.
+func (s *workStats) addWeek(w overview.Week, link string) {
+	if w.Empty() {
+		return
+	}
+	label := fmt.Sprintf("前の%d日間", overview.CompareDays)
+	s.KPIs = append(s.KPIs,
+		workKPI{Label: fmt.Sprintf("%d日間の commit", overview.CompareDays), N: w.Commits, Past: pastText(label, w.PrevCommits, w.Commits), Link: link},
+		workKPI{Label: fmt.Sprintf("%d日間に取り込んだ PR", overview.CompareDays), N: w.Merged, Past: pastText(label, w.PrevMerged, w.Merged), Link: link})
 }
 
 // workSegKind folds the statuses into the four parts of a bar;
@@ -249,56 +260,22 @@ func workBars(tasks []*store.WorkTask, by func(*store.WorkTask) (name, link stri
 
 // ---- charts ----------------------------------------------------------
 
-type statusChange struct {
-	at time.Time
-	to string
-}
-
-// trendCharts replays each task's status changes from the report log.
-func trendCharts(tasks []*store.WorkTask, reports []*store.WorkReport, from, today time.Time) []workChart {
+// trendCharts draws how many tasks there were and how many got finished.
+func trendCharts(tasks []*store.WorkTask, hist *overview.History, from, today time.Time) []workChart {
 	if len(tasks) == 0 {
 		return nil
 	}
-	log := map[string][]statusChange{}
-	first := map[string]string{}             // status a task was created with
-	for i := len(reports) - 1; i >= 0; i-- { // oldest first
-		if r := reports[i]; r.TaskID != "" && r.ToStatus != "" {
-			if _, ok := first[r.TaskID]; !ok {
-				first[r.TaskID] = r.FromStatus
-			}
-			log[r.TaskID] = append(log[r.TaskID], statusChange{r.CreatedAt, r.ToStatus})
-		}
-	}
-	start := today
-	for _, t := range tasks {
-		s := t.Status
-		if v, ok := first[t.ID]; ok {
-			s = v
-		}
-		log[t.ID] = append([]statusChange{{t.CreatedAt, s}}, log[t.ID]...)
-		if d := overview.Day(t.CreatedAt); d.Before(start) {
-			start = d
-		}
-	}
+	start := overview.Day(hist.Start)
 	start = start.AddDate(0, 0, -1) // the line starts at zero
 	if start.Before(from) {
 		start = from
-	}
-	at := func(id string, end time.Time) string {
-		s := ""
-		for _, c := range log[id] {
-			if c.at.Before(end) {
-				s = c.to
-			}
-		}
-		return s
 	}
 	// total and done at the end of each day; the day before start gives
 	// the first bar its base.
 	count := func(day time.Time) (total, done float64) {
 		end := day.AddDate(0, 0, 1)
 		for _, t := range tasks {
-			switch workSegKind(at(t.ID, end)) {
+			switch workSegKind(hist.At(t.ID, end)) {
 			case "":
 			case "done":
 				total, done = total+1, done+1
@@ -359,11 +336,17 @@ func metricCharts(reports []*store.WorkReport) []workChart {
 		}
 	}
 	var out []workChart
+	// Those with a course to show come first.
+	sort.SliceStable(all, func(i, j int) bool { return len(all[i].pts) > 1 && len(all[j].pts) < 2 })
 	for _, s := range all {
 		sort.SliceStable(s.pts, func(i, j int) bool { return s.pts[i].At.Before(s.pts[j].At) })
 		last := s.pts[len(s.pts)-1].V
-		c := workChart{Title: s.title + " " + num(last) + s.unit, Sub: s.sub,
-			SVG: lineSVG([]chartLine{{Color: "#8A4B2A", Pts: s.pts, Dots: true}}, false, s.unit)}
+		c := workChart{Title: s.title + " " + num(last) + s.unit, Sub: s.sub}
+		if len(s.pts) > 1 { // a single point is a number, not a graph
+			c.SVG = lineSVG([]chartLine{{Color: "#8A4B2A", Pts: s.pts, Dots: true}}, false, s.unit)
+		} else {
+			c.Sub = strings.TrimPrefix(s.sub+" · "+s.pts[0].At.Format("1/2")+" に1回測定", " · ")
+		}
 		out = append(out, c)
 	}
 	return out

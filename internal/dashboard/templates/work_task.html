@@ -5,7 +5,8 @@
 <h1>{{$t.Title}}</h1>
 <p><span class="work-st work-st-{{$t.Status}}">{{workStatus $t.Status}}</span>
   <span class="work-meta">{{if $t.Assignee}}{{.Work.Who $t.Assignee}} · {{end}}{{if $t.DueOn}}期限 {{$t.DueOn}} · {{end}}最後の更新 {{ago $t.UpdatedAt}}</span></p>
-{{if $t.StatusNote}}<div class="banner work-note">{{$t.StatusNote}}</div>{{end}}
+{{if $t.StatusNote}}<div class="banner work-note">{{with $t.WaitingFor}}<b>{{$.Work.Who .}} 待ち</b>
+{{end}}{{$t.StatusNote}}</div>{{end}}
 {{if eq $t.Status "needs_decision"}}{{if $t.Decision}}{{template "work-brief" (dict "D" $t.Decision "C" $)}}{{end}}{{template "work-answer-form" $t}}{{end}}
 {{if .Work.Answers}}<h2>回答</h2>{{template "work-answers" .}}{{end}}
 <dl class="work-prog work-prog-top">
@@ -18,8 +19,9 @@
 
 <h2>報告する</h2>
 <form class="work-form" onsubmit="return workReport(event)">
-  <label>状態<select name="status" onchange="this.form.querySelector('[data-ask]').hidden = this.value !== 'needs_decision'">{{range workStatuses}}<option value="{{.}}"{{if eq . $t.Status}} selected{{end}}>{{workStatus .}}</option>{{end}}</select></label>
+  <label>状態<select name="status" onchange="this.form.querySelector('[data-ask]').hidden = this.value !== 'needs_decision'; this.form.querySelector('[data-wait]').hidden = this.value !== 'blocked'">{{range workStatuses}}<option value="{{.}}"{{if eq . $t.Status}} selected{{end}}>{{workStatus .}}</option>{{end}}</select></label>
   <label>止まっている理由・決めてほしいこと(停止中と判断待ちのとき)<textarea name="status_note" rows="2">{{$t.StatusNote}}</textarea></label>
+  <label data-wait{{if ne $t.Status "blocked"}} hidden{{end}}>待っている相手やもの(短い名前で。同じ相手はいつも同じ名前に)<input name="waiting_for" list="work-people" value="{{$.Work.Who $t.WaitingFor}}"></label>
   <fieldset class="work-options" data-ask{{if ne $t.Status "needs_decision"}} hidden{{end}}>
     <label>決める人<input name="who" list="work-people" value="{{with $t.Decision}}{{$.Work.Who .Who}}{{end}}"></label>
     <label>選択肢(1行に1つ「案 = 選ぶとどうなるか」。2つ以上)<textarea name="options" rows="3" placeholder="A社 = 3万円、5日で届く">{{with $t.Decision}}{{range .Options}}{{.Label}} = {{.Effect}}
@@ -64,6 +66,8 @@ function workReport(ev){
   return workRun(ev, async function(f, d){
     const stopped = d.status === 'blocked' || d.status === 'needs_decision';
     if (!stopped) delete d.status_note;
+    if (d.status !== 'blocked') delete d.waiting_for;
+    else if (!d.waiting_for.trim()) throw new Error('待っている相手やものを書いてください');
     if (stopped && !d.status_note.trim()) throw new Error('止まっている理由か、決めてほしいことを書いてください');
     const lines = function(s){ return s.split('\n').map(function(l){ return l.trim(); }).filter(Boolean); };
     if (d.status === 'needs_decision') {

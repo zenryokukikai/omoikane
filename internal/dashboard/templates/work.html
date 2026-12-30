@@ -5,7 +5,7 @@
 
 {{if .Work.Decision}}
 <h2>判断待ち</h2>
-{{range .Work.Decision}}{{template "work-decision" (dict "T" . "C" $)}}{{end}}
+{{range .Work.Decision}}{{template "work-decision-row" (dict "T" . "C" $)}}{{end}}
 {{end}}
 
 {{if .Work.Answers}}
@@ -13,15 +13,9 @@
 {{template "work-answers" .}}
 {{end}}
 
-{{if .Work.Blocked}}
-<h2>停止中</h2>
-<ul class="work-list">{{range .Work.Blocked}}
-  <li class="work-task"><div class="work-task-main">
-    <a href="/work/tasks/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Title}}</a>
-    {{if .StatusNote}}<div class="work-note">{{.StatusNote}}</div>{{end}}
-    <div class="work-meta">{{$.Work.ProjectName .ProjectID}} · {{ago .UpdatedAt}}</div>
-  </div></li>{{end}}
-</ul>
+{{if .Work.Stuck}}
+<h2>止まっている仕事</h2>
+{{template "work-stuck-groups" .}}
 {{end}}
 
 <h2>プロジェクト</h2>
@@ -30,6 +24,7 @@
   <h3><a href="/work/{{.ProjectID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Name}}</a></h3>
   {{if .Goal}}<div class="work-goal">{{.Goal}}</div>{{end}}
   {{template "work-count" .}}
+  {{with index $.Work.Status .ProjectID}}<div class="work-last">{{.Headline}}<br><span class="work-meta">{{template "project-status-note" .}}</span></div>{{end}}
   {{range .Open}}{{if eq .Status "doing"}}
   <div class="work-task"><span class="work-st work-st-doing">進行中</span><div class="work-task-main">
     <a href="/work/tasks/{{.ID}}{{if $.Token}}?token={{urlq $.Token}}{{end}}">{{.Title}}</a>

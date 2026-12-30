@@ -18,7 +18,7 @@ func TestStuckWork(t *testing.T) {
 		{ID: "late", Status: store.WorkTodo, DueOn: "2020-01-01", LastReport: ago(3)},
 		{ID: "asked", Status: store.WorkNeedsDecision, LastReport: ago(30)},
 		{ID: "over", Status: store.WorkDone, DueOn: "2020-01-01", LastReport: ago(30)},
-	})
+	}, func(id string) string { return id })
 	want := []string{"quiet 報告なし", "late 期限切れ", "blocked 停止中"}
 	if len(got) != len(want) {
 		t.Fatalf("got %d, want %v", len(got), want)

@@ -39,6 +39,7 @@ type Repo struct {
 	Opened   int            `json:"pr_opened"`
 	Merged   int            `json:"pr_merged"`
 	CIFailed int            `json:"ci_failed"`
+	Week     Week           `json:"week"`
 	LastDate string         `json:"last_date"`
 	Dailies  []*store.Entry `json:"-"`                // newest first
 	Status   *RepoStatus    `json:"status,omitempty"` // nil until the chronicler has written one
@@ -62,14 +63,55 @@ type RepoStatus struct {
 	At time.Time `json:"summarized_at"`
 }
 
+// ProjectStatus is the chronicler's AI summary of a whole project, made
+// from its tasks, reports, decisions and repositories (metadata.status of
+// its project_status entry).
+type ProjectStatus struct {
+	Headline string `json:"headline"` // one sentence, for the lists
+	Progress string `json:"progress"`
+	Stuck    string `json:"stuck"`
+	Next     string `json:"next"`
+	Refs     []struct {
+		ID    string `json:"id"`
+		Title string `json:"title"`
+	} `json:"refs"` // tasks it rests on
+	At    time.Time `json:"as_of"`         // when the records were read
+	Newer int       `json:"reports_since"` // reports it does not cover yet
+}
+
+// ProjectStatuses are the summaries the viewer can see, by project id.
+// reports tell how many came after each.
+func ProjectStatuses(ctx context.Context, st *store.Store, reports []*store.WorkReport) (map[string]*ProjectStatus, error) {
+	out := map[string]*ProjectStatus{}
+	err := statusEntries(ctx, st, "project_status", func(e *store.Entry) {
+		var m struct {
+			Project string
+			Status  *ProjectStatus
+		}
+		if json.Unmarshal(e.Metadata, &m) == nil && m.Status != nil && out[m.Project] == nil {
+			out[m.Project] = m.Status
+		}
+	})
+	for _, r := range reports {
+		if s := out[r.ProjectID]; s != nil && r.Now != "" && r.CreatedAt.After(s.At) {
+			s.Newer++
+		}
+	}
+	return out, err
+}
+
+func statusEntries(ctx context.Context, st *store.Store, kind string, read func(*store.Entry)) error {
+	es, _, err := st.ListEntries(ctx, store.EntryFilter{Type: "librarian_meta", MetaKind: kind, Limit: 500})
+	for _, e := range es {
+		read(e)
+	}
+	return err
+}
+
 // addStatus attaches the summaries the viewer can see.
 func addStatus(ctx context.Context, st *store.Store, acts []*Repo) error {
-	es, _, err := st.ListEntries(ctx, store.EntryFilter{Type: "librarian_meta", MetaKind: "repo_status", Limit: 500})
-	if err != nil {
-		return err
-	}
 	byRepo := map[string]*RepoStatus{}
-	for _, e := range es {
+	err := statusEntries(ctx, st, "repo_status", func(e *store.Entry) {
 		var m struct {
 			Repo   string
 			Status *RepoStatus
@@ -78,6 +120,9 @@ func addStatus(ctx context.Context, st *store.Store, acts []*Repo) error {
 			m.Status.At = e.UpdatedAt
 			byRepo[m.Repo] = m.Status
 		}
+	})
+	if err != nil {
+		return err
 	}
 	for _, a := range acts {
 		a.Status = byRepo[a.Repo]
@@ -126,6 +171,7 @@ func Repos(ctx context.Context, st *store.Store, days int) ([]*Repo, error) {
 			a.Opened += m.Stats.Opened
 			a.Merged += m.Stats.Merged
 			a.CIFailed += m.Stats.CIFailed
+			a.Week.addDay(m.Date, m.Stats.Commits, m.Stats.Merged, Day(time.Now()))
 			a.LastDate = max(a.LastDate, m.Date)
 			a.Dailies = append(a.Dailies, e)
 		}
@@ -161,13 +207,8 @@ type Line struct {
 	Repos   []*Repo            `json:"repositories"`
 	Commits int                `json:"commits"`
 	Merged  int                `json:"pr_merged"`
-}
-
-// Stuck is work that will not move by itself, and why.
-type Stuck struct {
-	T     *store.WorkTask `json:"task"`
-	Why   string          `json:"why"`
-	Since time.Time       `json:"last_report_at"`
+	Week    Week               `json:"week"`
+	Status  *ProjectStatus     `json:"status,omitempty"` // nil until the chronicler has written one
 }
 
 // Change is one record made since the viewer last looked.
@@ -183,6 +224,9 @@ type Change struct {
 
 // Overview is the whole picture for one viewer.
 type Overview struct {
+	Numbers      []Number          `json:"numbers"`
+	CompareDays  int               `json:"compare_days"`
+	Week         Week              `json:"repository_week"` // every repository together
 	Mine         []*store.WorkTask `json:"decisions_waiting_for_you"`
 	Others       []*store.WorkTask `json:"decisions_waiting_for_others"`
 	Stuck        []Stuck           `json:"stuck"`
@@ -193,8 +237,9 @@ type Overview struct {
 	Since        time.Time         `json:"since"`
 	Changes      []Change          `json:"changes"` // newest first
 
-	Tasks []*store.WorkTask `json:"-"` // of the active projects
-	Names map[string]string `json:"-"` // project names
+	Tasks   []*store.WorkTask   `json:"-"` // of the active projects
+	Reports []*store.WorkReport `json:"-"` // all, newest first
+	Names   map[string]string   `json:"-"` // project names
 }
 
 // Decider is who has to choose: named in the decision, else the assignee
@@ -230,33 +275,10 @@ func today() string { return Day(time.Now()).Format("2006-01-02") }
 // Past reports whether a YYYY-MM-DD date is over.
 func Past(d string) bool { return d != "" && d != "none" && d < today() }
 
-// StuckWork: blocked, overdue, or ongoing without a report; longest first.
-func StuckWork(tasks []*store.WorkTask) []Stuck {
-	var out []Stuck
-	for _, t := range tasks {
-		s := Stuck{T: t, Since: reportedAt(t)}
-		switch {
-		case t.Status == store.WorkBlocked:
-			s.Why = "停止中"
-		case t.Status != store.WorkDoing && t.Status != store.WorkTodo:
-			continue // over, or listed as a pending decision
-		case Past(t.DueOn):
-			s.Why = "期限切れ"
-		case t.Status == store.WorkDoing && time.Since(s.Since) >= QuietDays*24*time.Hour:
-			s.Why = "報告なし"
-		default:
-			continue
-		}
-		out = append(out, s)
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Since.Before(out[j].Since) })
-	return out
-}
-
 // Build gathers the overview for me (nil = nobody in particular) under the
 // space visibility in ctx. since is where the list of changes starts.
 func Build(ctx context.Context, st *store.Store, me *store.User, since time.Time) (*Overview, error) {
-	o := &Overview{RepoDays: RepoDays, Since: since, Names: map[string]string{}}
+	o := &Overview{RepoDays: RepoDays, CompareDays: CompareDays, Since: since, Names: map[string]string{}}
 	users, err := st.ListUsers(ctx, "", 500)
 	if err != nil {
 		return nil, err
@@ -277,6 +299,13 @@ func Build(ctx context.Context, st *store.Store, me *store.User, since time.Time
 	if err != nil {
 		return nil, err
 	}
+	if o.Reports, err = st.ListWorkReports(ctx, store.WorkFilter{Limit: -1}); err != nil {
+		return nil, err
+	}
+	status, err := ProjectStatuses(ctx, st, o.Reports)
+	if err != nil {
+		return nil, err
+	}
 	taken := map[string]bool{}
 	for _, p := range board {
 		o.Names[p.ProjectID] = p.Name
@@ -284,7 +313,7 @@ func Build(ctx context.Context, st *store.Store, me *store.User, since time.Time
 			continue
 		}
 		o.Tasks = append(o.Tasks, p.Tasks...)
-		l := Line{P: p}
+		l := Line{P: p, Status: status[p.ProjectID]}
 		for _, a := range repos {
 			if OwnsRepo(p, a.Repo) {
 				taken[a.Repo] = true
@@ -293,6 +322,7 @@ func Build(ctx context.Context, st *store.Store, me *store.User, since time.Time
 				l.Merged += a.Merged
 			}
 		}
+		l.Week = WeekOf(l.Repos)
 		o.Lines = append(o.Lines, l)
 	}
 	// Projects where someone waits come first.
@@ -313,7 +343,9 @@ func Build(ctx context.Context, st *store.Store, me *store.User, since time.Time
 	for _, l := range [][]*store.WorkTask{o.Mine, o.Others} {
 		sort.SliceStable(l, func(i, j int) bool { return dueKey(l[i]) < dueKey(l[j]) })
 	}
-	o.Stuck = StuckWork(o.Tasks)
+	o.Stuck = StuckWork(o.Tasks, who)
+	o.Week = WeekOf(repos)
+	o.Numbers = Numbers(o.Tasks, NewHistory(o.Tasks, o.Reports), 0, time.Now())
 
 	all, err := st.ListProjects(ctx)
 	if err != nil {
@@ -360,11 +392,7 @@ func (o *Overview) fillChanges(ctx context.Context, st *store.Store, who func(st
 		}
 		return "/work/" + projectID
 	}
-	reports, err := st.ListWorkReports(ctx, store.WorkFilter{})
-	if err != nil {
-		return err
-	}
-	for _, r := range reports {
+	for _, r := range o.Reports {
 		if r.Now == "" {
 			continue // the status change of an answer, listed as the answer
 		}

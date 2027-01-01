@@ -41,8 +41,26 @@ func TestUnknownCoreMessageDroppedAndKept(t *testing.T) {
 	fc.sendRaw(`{"id":"t-1","m":"tool"}`)
 	// Protocol 3 notifications omoikane does not display: dropped, kept.
 	fc.sendRaw(`{"m":"partial","session":"` + testSessionA + `","stream_id":"s","text":"x"}`)
-	fc.sendRaw(`{"m":"turn_failed","session":"` + testSessionA + `","origin":"o"}`)
 	fc.sendRaw(`{"m":"bind","binding_id":"x","address":"y","id":"bind:x"}`)
+	expectStillServesSay(t, fc, c)
+}
+
+// turn_failed reaches the handler; a malformed one is dropped and the
+// connection kept (it is a notice, not a request).
+func TestTurnFailedDispatchedAndViolationDropped(t *testing.T) {
+	got := make(chan TurnFailed, 3)
+	c, fc := runningConn(t, &testHandler{onTurnFailed: func(f TurnFailed) { got <- f }})
+	fc.sendRaw(`{"m":"turn_failed","session":"","origin":"o"}`)
+	fc.sendRaw(`{"m":"turn_failed","session":"` + testSessionA + `"}`)
+	fc.sendRaw(`{"m":"turn_failed","session":"` + testSessionA + `","origin":"o-1"}`)
+	select {
+	case f := <-got:
+		if f.Session != testSessionA || f.Origin != "o-1" {
+			t.Fatalf("turn failed = %+v", f)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("turn_failed never reached the handler")
+	}
 	expectStillServesSay(t, fc, c)
 }
 

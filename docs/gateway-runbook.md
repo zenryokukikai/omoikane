@@ -21,6 +21,9 @@ One process. It holds one connection **per ACTIVE personal librarian**
   the success answer on the wire is a plain `ok`
 - `activity` `started` / `ended` → `chat.status` broadcasts
   (`POST /v1/events/broadcast`); `read` is not displayed
+- `turn_failed` → an assistant reply saying the turn ended in an error
+  (the core sends no cause). `/talk` and the Slack mirror both read the
+  thread, so neither has to wait for a timeout
 - on every (re)connect: for each gateway-routed thread of the instance
   (`GET /v1/gateway/instances/{id}/threads`), replay human messages
   after the thread's cursor; the cursor advances after each confirmed
@@ -28,7 +31,7 @@ One process. It holds one connection **per ACTIVE personal librarian**
   re-sent origin with its first seq, so the overlap is harmless.
 
 Frames the core streams that omoikane does not display (`partial`,
-`tool_activity`, `subtask_lifecycle`, `turn_failed`,
+`tool_activity`, `subtask_lifecycle`,
 `provisional_result`) are ignored and the connection is kept.
 
 It listens on **no** network port. It dials the core socket and calls

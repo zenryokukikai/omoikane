@@ -20,6 +20,7 @@ package runtime
 //	OnActivity  started → chat.status {thread_id,text:"考え中…"},
 //	            ended → chat.status {thread_id,done:true}; read is
 //	            not displayed
+//	OnTurnFailed → the failure is posted into the thread as the reply
 
 import (
 	"context"
@@ -44,6 +45,10 @@ const replayPageSize = 100
 // librarian's turn runs. Activity carries no label, so the gateway
 // supplies a generic one.
 const activityStartedStatus = "考え中…"
+
+// turnFailedText is posted in place of the reply when the core reports
+// that the turn failed. The core sends no cause, so none is claimed.
+const turnFailedText = "処理の途中でエラーが起きたため、お答えできませんでした。"
 
 type instanceRunner struct {
 	rt     *Runtime
@@ -281,6 +286,25 @@ func (r *instanceRunner) OnActivity(a gate.Activity) {
 		r.rt.log.Warn("activity status broadcast failed",
 			"instance_id", r.lib.GateInstanceID, "thread_id", address,
 			"state", a.State, "err", err)
+	}
+}
+
+// OnTurnFailed answers the person with the fact that the turn failed.
+// Without it the failure looks like silence: /talk shows nothing and the
+// Slack mirror waits until its deadline, then reports a timeout that
+// never happened. Posting it as the reply covers both, because both read
+// the thread.
+func (r *instanceRunner) OnTurnFailed(f gate.TurnFailed) {
+	if r.rt.static {
+		return // static conformance mode: no KB to post to
+	}
+	r.rt.log.Error("librarian turn failed",
+		"instance_id", r.lib.GateInstanceID, "thread_id", f.Session, "origin", f.Origin)
+	ctx, cancel := context.WithTimeout(r.ctx, handlerCallTimeout)
+	defer cancel()
+	if _, err := r.rt.kb.PostAssistantReply(ctx, f.Session, r.lib.UserID, turnFailedText); err != nil {
+		r.rt.log.Error("turn failure could not be posted to the thread",
+			"instance_id", r.lib.GateInstanceID, "thread_id", f.Session, "err", err)
 	}
 }
 

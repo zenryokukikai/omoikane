@@ -139,6 +139,14 @@ type Activity struct {
 	State      string
 }
 
+// TurnFailed is one core→gate notice that the turn started by the
+// message Origin ended in an error. The core deliberately sends no error
+// text with it.
+type TurnFailed struct {
+	Session string
+	Origin  string
+}
+
 // SayResult is the handler's verdict on a say. The zero value is the
 // unknown outcome: when the gateway cannot tell whether the external
 // API accepted the post it must not fabricate ok/err — the connection
@@ -251,6 +259,11 @@ type activityFrame struct {
 	State      string `json:"state"`
 }
 
+type turnFailedFrame struct {
+	Session string `json:"session"`
+	Origin  string `json:"origin"`
+}
+
 // validateRequestID enforces the 1..128-byte request id rule (§2).
 func validateRequestID(id string) error {
 	if id == "" || len(id) > 128 {
@@ -286,6 +299,18 @@ func validateActivity(f *activityFrame) error {
 	}
 	if f.State != "started" && f.State != "ended" && f.State != "read" {
 		return fmt.Errorf("gate: activity state %q unknown", f.State)
+	}
+	return nil
+}
+
+// validateTurnFailed checks an incoming turn_failed frame. Like
+// activity, a violation drops the frame and keeps the connection.
+func validateTurnFailed(f *turnFailedFrame) error {
+	if err := validateSessionKey(f.Session); err != nil {
+		return fmt.Errorf("turn_failed: %w", err)
+	}
+	if f.Origin == "" {
+		return errors.New("gate: turn_failed origin must be nonempty")
 	}
 	return nil
 }

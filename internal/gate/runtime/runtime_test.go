@@ -136,6 +136,29 @@ func TestSayKBServerErrorClosesWithoutAnswering(t *testing.T) {
 	core.expectClosed()
 }
 
+// A failed turn must reach the person: it is posted into the thread as
+// the librarian's reply, so neither /talk nor the Slack mirror is left
+// waiting for an answer that will not come.
+func TestTurnFailedIsPostedAsReply(t *testing.T) {
+	kb := newFakeKBServer(t)
+	_, core := startBoundInstance(t, kb, nil)
+	core.send(map[string]any{"m": "turn_failed", "session": testThread, "origin": "m-1"})
+	waitFor(t, "the failure post", func() bool {
+		kb.mu.Lock()
+		defer kb.mu.Unlock()
+		return len(kb.chatPosts) == 1
+	})
+	kb.mu.Lock()
+	defer kb.mu.Unlock()
+	want := chatPostBody{
+		ThreadID: testThread, AuthorRole: "assistant",
+		AuthorUserID: testLibA().UserID, Intent: "observation", Content: turnFailedText,
+	}
+	if kb.chatPosts[0] != want {
+		t.Fatalf("chat post = %+v, want %+v", kb.chatPosts[0], want)
+	}
+}
+
 // Activity started → chat.status generic text; ended → done:true. V3
 // activity carries no label and no progress state.
 func TestActivityTranslation(t *testing.T) {

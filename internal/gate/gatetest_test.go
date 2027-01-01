@@ -143,8 +143,9 @@ func startConn(t *testing.T) (*Conn, *fakeCore) {
 // testHandler is a Handler with overridable callbacks; a nil onSay
 // defaults to say rejected.
 type testHandler struct {
-	onSay      func(Say) SayResult
-	onActivity func(Activity)
+	onSay        func(Say) SayResult
+	onActivity   func(Activity)
+	onTurnFailed func(TurnFailed)
 }
 
 func (h *testHandler) OnSay(s Say) SayResult {
@@ -157,6 +158,12 @@ func (h *testHandler) OnSay(s Say) SayResult {
 func (h *testHandler) OnActivity(a Activity) {
 	if h.onActivity != nil {
 		h.onActivity(a)
+	}
+}
+
+func (h *testHandler) OnTurnFailed(f TurnFailed) {
+	if h.onTurnFailed != nil {
+		h.onTurnFailed(f)
 	}
 }
 

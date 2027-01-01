@@ -20,7 +20,7 @@
 //     the connection closes (the core moves pending deliveries to
 //     indeterminate). Invalid activity frames are dropped (display-only
 //     best-effort). An unknown message m — protocol 3 also streams
-//     partial / tool_activity / subtask_lifecycle / turn_failed /
+//     partial / tool_activity / subtask_lifecycle /
 //     provisional_result, which omoikane does not display — is dropped
 //     and the connection kept (write 0).
 package gate
@@ -130,6 +130,17 @@ func (c *Conn) handleCoreMessage(m string, data []byte) error {
 		}
 		c.dq.push(func(h Handler) {
 			h.OnActivity(Activity{Session: f.Session, ActivityID: f.ActivityID, State: f.State})
+		})
+	case "turn_failed":
+		var f turnFailedFrame
+		if _, err := decodeFrame(data, &f); err != nil {
+			return nil
+		}
+		if err := validateTurnFailed(&f); err != nil {
+			return nil
+		}
+		c.dq.push(func(h Handler) {
+			h.OnTurnFailed(TurnFailed{Session: f.Session, Origin: f.Origin})
 		})
 	default:
 		// Unknown/undisplayed message m: keep the connection, effect 0.

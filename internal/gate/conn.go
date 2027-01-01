@@ -41,6 +41,10 @@ type Handler interface {
 	// OnActivity observes a display-only activity notification
 	// (started/ended). Best-effort; no response exists for it.
 	OnActivity(Activity)
+	// OnTurnFailed observes that the turn answering one inbound message
+	// ended in an error, so no say will follow for it. No response
+	// exists for it.
+	OnTurnFailed(TurnFailed)
 }
 
 type connState int
